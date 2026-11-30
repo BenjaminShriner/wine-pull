@@ -34,6 +34,9 @@
     wines: load('wines', null),
     queue: load('queue', []),
     meta: load('meta', null),
+    recent: load('recent', []),
+    demoLog: load('demoLog', []),
+    problem: load('problem', ''),
     bin: '',
     last: null,
     sync: { state: 'demo', text: '' },
@@ -78,8 +81,40 @@
   }
 
   /* ---------- Wine lookups ---------- */
-  const pendingFor = (bin) => S.queue.reduce((a, op) => (op.bin === bin ? a + op.delta : a), 0);
-  const countOf = (w) => (Number(w.onHand) || 0) + (connected() ? pendingFor(w.bin) : 0);
+  // The count shown = the sheet's count with this tablet's waiting changes applied in order.
+  function countOf(w) {
+    let v = Number(w.onHand) || 0;
+    if (!connected()) return v;
+    for (const op of S.queue) {
+      if (op.bin !== w.bin) continue;
+      if (op.type === 'set' || op.type === 'add') v = Number(op.value) || 0;
+      else if (!op.type || op.type === 'delta') v += Number(op.delta) || 0;
+    }
+    return v;
+  }
+  // Waiting new wines and name or room changes show at once, before the sheet has them.
+  function overlayPending() {
+    for (const op of S.queue) {
+      if (op.type === 'add' && !findWine(op.bin)) {
+        S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: 0, par: '', history: [], pending: true });
+      } else if (op.type === 'edit') {
+        const w = findWine(op.bin);
+        if (!w) continue;
+        if (op.name != null) w.name = op.name;
+        if (op.room != null) w.room = op.room;
+      }
+    }
+  }
+  const binSort = (a, b) => (Number(a.bin) - Number(b.bin)) || a.bin.localeCompare(b.bin);
+  function totals() {
+    const t = { bottles: 0, wines: 0, out: 0, low: 0, all: S.wines.length };
+    for (const w of S.wines) {
+      const c = countOf(w);
+      if (c > 0) { t.bottles += c; t.wines++; } else t.out++;
+      if (c <= 1) t.low++;
+    }
+    return t;
+  }
   const findWine = (bin) => S.wines.find((w) => w.bin === bin) || null;
   const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const metaLine = (w) => [w.grape, w.region || w.country, w.vintage].filter(Boolean).join(' · ');
@@ -132,8 +167,20 @@
     const last = S.last;
     $('lastBox').hidden = !last;
     if (last) $('lastText').textContent = last.verb + ' 1 · Bottle ' + last.bin + ' · ' + last.time;
+    $('missingAdd').hidden = !(S.bin && !w);
 
+    renderTotals();
     renderSync();
+    refreshPanels();
+  }
+
+  function renderTotals() {
+    const t = totals();
+    const box = $('totals'); box.textContent = '';
+    const b = (n) => Object.assign(document.createElement('b'), { textContent: String(n) });
+    const sep = Object.assign(document.createElement('span'), { className: 'tsep', textContent: '·' });
+    box.append(b(t.bottles), t.bottles === 1 ? ' bottle' : ' bottles', sep, b(t.wines), t.wines === 1 ? ' wine' : ' wines');
+    box.title = t.bottles + ' bottles on hand across ' + t.wines + ' wines in stock';
   }
 
   function renderSync() {
@@ -142,6 +189,7 @@
     btn.className = 'sync';
     const n = S.queue.length;
     const file = (S.meta && S.meta.name) || 'the sheet';
+    if (S.problem && S.sync.state === 'ok') { btn.classList.add('is-bad'); txt.textContent = S.problem + ' · tap'; return; }
     switch (S.sync.state) {
       case 'demo': btn.classList.add('is-warn'); txt.textContent = 'Demo mode · not connected to the sheet'; break;
       case 'ok': txt.innerHTML = ''; txt.append('Saved to ', Object.assign(document.createElement('b'), { textContent: file }), ' · ' + (S.sync.at || timeNow())); break;
@@ -153,6 +201,7 @@
     }
   }
 
+  function clearProblem() { S.problem = ''; save('problem', ''); renderSync(); }
   function setSync(state, text) {
     S.sync = { state, text: text || '', at: state === 'ok' ? timeNow() : S.sync.at };
     renderSync();
@@ -198,6 +247,8 @@
     } else {
       w.onHand = (Number(w.onHand) || 0) + delta;
       save('wines', S.wines);
+      S.demoLog.push({ at: Date.now(), bin: w.bin, name: w.name, delta, verb, device: S.settings.device });
+      S.demoLog = S.demoLog.slice(-200); save('demoLog', S.demoLog);
     }
   }
 
@@ -238,12 +289,14 @@
     const idle = Date.now() - S.lastTouch;
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
+    ['menuOverlay', 'lowOverlay', 'soldOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
+    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) closeOverlay('invOverlay');
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.last = null; render(); }
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay'];
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
   function closeOverlay(id) {
@@ -321,6 +374,324 @@
   $('aboutBtn').addEventListener('click', openAbout);
   $('wineName').addEventListener('click', openAbout);
 
+  /* ---------- Menu: Inventory management, Low inventory, Recently sold ---------- */
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  function dayLabel(t) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    if (dayKey(t) === dayKey(Date.now())) return 'Today';
+    if (dayKey(t) === dayKey(y)) return 'Yesterday';
+    return new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  }
+  const roomsOf = () => [...new Set(S.wines.map((w) => w.room).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  function chips(box, list, current, onPick) {
+    box.textContent = '';
+    for (const [key, label] of list) {
+      const c = el('button', 'fchip', label); c.type = 'button'; c.setAttribute('aria-pressed', String(key === current));
+      c.addEventListener('click', () => { touch(); onPick(key); });
+      box.append(c);
+    }
+  }
+  function countBadge(c, short) {
+    const kind = c <= 0 ? 'out' : c === 1 ? 'last' : 'ok';
+    const text = short ? String(c) : c < 0 ? 'Out (' + c + ')' : c === 0 ? 'Out' : c === 1 ? 'Last bottle' : c + ' left';
+    return el('span', 'badge ' + kind, text);
+  }
+  function wineRow(w, opts) {
+    const b = el('button', 'result'); b.type = 'button'; b.setAttribute('role', 'listitem');
+    const nm = el('span', 'rname', w.name);
+    const sub = [w.room || opts.noRoom || '', opts.meta ? metaLine(w) : '', w.pending ? 'waiting to save' : ''].filter(Boolean).join(' · ');
+    if (sub) nm.append(el('small', '', sub));
+    b.append(el('span', 'rbin', w.bin), nm, countBadge(countOf(w), opts.short));
+    return b;
+  }
+  function showOnMain(bin, from) { S.bin = bin; S.last = null; closeOverlay(from); render(); }
+  function refreshPanels() {
+    if (!$('lowOverlay').hidden) renderLow();
+    if (!$('soldOverlay').hidden) renderSold();
+    if (!$('invOverlay').hidden) { renderInvList(); refreshInvForm(); }
+  }
+  // After a save reaches the sheet: update the open wine's label, and its count if nobody is changing it.
+  function refreshInvForm() {
+    if (INV.mode !== 'edit') return;
+    const w = findWine(INV.sel);
+    if (!w) return;
+    $('invKicker').textContent = 'Bottle ' + w.bin + (w.pending ? ' · waiting to save' : '');
+    const c = countOf(w);
+    if (INV.count === INV.base && c !== INV.base) { INV.base = c; INV.count = c; drawCount(); }
+  }
+
+  function openMenu() {
+    const t = totals();
+    $('menuLowCount').textContent = t.low ? String(t.low) : '';
+    $('menuLowCount').classList.toggle('hot', t.low > 0);
+    const today = soldEntries().filter((e) => e.verb === 'Pulled' && dayKey(e.at) === dayKey(Date.now())).length;
+    $('menuSoldCount').textContent = today ? today + ' today' : '';
+    $('menuInvLock').hidden = !S.settings.pinHash;
+    const foot = $('menuFoot'); foot.textContent = '';
+    foot.append(el('b', '', String(t.bottles)), ' bottles of ', el('b', '', String(t.wines)), ' wines in stock', el('br'),
+      (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + (connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : 'Demo wines, not your sheet'));
+    openOverlay('menuOverlay');
+  }
+  $('menuBtn').addEventListener('click', openMenu);
+  $('menuLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openLow(); });
+  $('menuSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openSold(); });
+  $('menuInv').addEventListener('click', () => { closeOverlay('menuOverlay'); gateInv(); });
+  $('missingAdd').addEventListener('click', () => gateInv({ add: S.bin }));
+  function gateInv(then) {
+    const go = () => openInventory(then);
+    if (S.settings.pinHash) openPin('unlock', go, 'manage inventory'); else go();
+  }
+
+  /* Low inventory: 1 bottle or less */
+  let lowFilter = 'all';
+  function openLow() { lowFilter = 'all'; renderLow(); openOverlay('lowOverlay'); $('lowList').scrollTop = 0; }
+  function renderLow() {
+    const low = S.wines.filter((w) => countOf(w) <= 1);
+    const lastN = low.filter((w) => countOf(w) === 1).length;
+    const rooms = [...new Set(low.map((w) => w.room).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const opts = [['all', 'All ' + low.length], ['last', 'Last bottle ' + lastN], ['out', 'Out ' + (low.length - lastN)]].concat(rooms.map((r) => ['room:' + r, r]));
+    if (!opts.some(([k]) => k === lowFilter)) lowFilter = 'all';
+    chips($('lowFilters'), opts, lowFilter, (k) => { lowFilter = k; renderLow(); });
+    $('lowSub').textContent = low.length
+      ? low.length + (low.length === 1 ? ' wine has' : ' wines have') + ' 1 bottle or less. Tap one to open it.' + (connected() ? '' : ' (demo)')
+      : 'Every wine has 2 or more bottles.';
+    const list = low.filter((w) => {
+      const c = countOf(w);
+      if (lowFilter === 'last') return c === 1;
+      if (lowFilter === 'out') return c <= 0;
+      if (lowFilter.startsWith('room:')) return w.room === lowFilter.slice(5);
+      return true;
+    }).sort((a, b) => (countOf(a) - countOf(b)) || binSort(a, b));
+    const box = $('lowList'); box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', low.length ? 'None in this group.' : 'Nothing is low right now.')); return; }
+    for (const w of list) { const r = wineRow(w, { meta: true }); r.addEventListener('click', () => showOnMain(w.bin, 'lowOverlay')); box.append(r); }
+  }
+
+  /* Recently sold: pulls from the sheet's Log (plus this tablet's waiting ones), undone pulls removed */
+  function soldEntries() {
+    const ev = (connected() ? S.recent : S.demoLog).filter((e) => e && e.at > 0).map((e) => Object.assign({}, e, { pending: false }));
+    if (connected()) {
+      for (const op of S.queue) {
+        if (op.type && op.type !== 'delta') continue;
+        ev.push({ at: op.at, bin: op.bin, name: op.name || ((findWine(op.bin) || {}).name) || '', delta: op.delta, verb: op.verb, device: S.settings.device, pending: true });
+      }
+    }
+    ev.sort((a, b) => a.at - b.at);
+    const out = [];
+    for (const e of ev) {
+      if (e.verb === 'Pulled' || e.verb === 'Returned') out.push(e);
+      else if (e.verb === 'Undo pull' || e.verb === 'Undo return') {
+        const want = e.verb === 'Undo pull' ? 'Pulled' : 'Returned';
+        for (let i = out.length - 1; i >= 0; i--) if (out[i].bin === e.bin && out[i].verb === want) { out.splice(i, 1); break; }
+      }
+    }
+    return out.reverse();
+  }
+  function openSold() { renderSold(); openOverlay('soldOverlay'); $('soldList').scrollTop = 0; }
+  function renderSold() {
+    const list = soldEntries();
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const tk = dayKey(Date.now()); const yk = dayKey(y); const weekAgo = Date.now() - 7 * 864e5;
+    const pulls = list.filter((e) => e.verb === 'Pulled');
+    const stats = [
+      [pulls.filter((e) => dayKey(e.at) === tk).length, 'pulled today'],
+      [pulls.filter((e) => dayKey(e.at) === yk).length, 'pulled yesterday'],
+      [pulls.filter((e) => e.at >= weekAgo).length, 'in the last 7 days'],
+      [list.filter((e) => e.verb === 'Returned' && dayKey(e.at) === tk).length, 'returned today']
+    ];
+    const sb = $('soldStats'); sb.textContent = '';
+    for (const [n, label] of stats) { const d = el('div', 'stat'); d.append(el('b', '', String(n)), el('span', '', label)); sb.append(d); }
+    $('soldSub').textContent = connected() ? 'From the sheet\'s Log, newest first. Undone pulls are left out.' : 'Demo: pulls made on this tablet, newest first.';
+    const box = $('soldList'); box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', 'Nothing pulled yet. Pulls show here as soon as they are made.')); return; }
+    let day = '';
+    for (const e of list) {
+      const k = dayKey(e.at);
+      if (k !== day) {
+        day = k;
+        const n = list.filter((x) => x.verb === 'Pulled' && dayKey(x.at) === k).length;
+        box.append(el('div', 'day', dayLabel(e.at) + ' · ' + n + (n === 1 ? ' bottle' : ' bottles')));
+      }
+      const w = findWine(e.bin);
+      const r = el('button', 'result'); r.type = 'button'; r.setAttribute('role', 'listitem');
+      const nm = el('span', 'rname', e.name || (w && w.name) || 'Bottle ' + e.bin);
+      const sub = [w && w.room, e.device].filter(Boolean).join(' · ');
+      if (sub) nm.append(el('small', '', sub));
+      r.append(el('span', 'rtime', clock(e.at)), el('span', 'rbin', e.bin), nm);
+      if (e.verb === 'Returned') r.append(el('span', 'tag ret', 'Returned'));
+      if (e.pending) r.append(el('span', 'tag wait', 'Waiting to save'));
+      if (w) r.addEventListener('click', () => showOnMain(w.bin, 'soldOverlay'));
+      box.append(r);
+    }
+  }
+
+  /* Inventory management: add wines, set counts, names and rooms */
+  const INV = { filter: 'all', q: '', sel: null, mode: 'none', count: 0, base: 0, num: '', msg: '', bad: false };
+  const INV_EMPTY_TEXT = $('invEmpty').querySelector('p').textContent;
+  function openInventory(then) {
+    INV.filter = 'all'; INV.q = ''; $('invSearch').value = '';
+    INV.mode = 'none'; INV.sel = null; INV.msg = '';
+    $('invEmpty').querySelector('p').textContent = INV_EMPTY_TEXT;
+    openOverlay('invOverlay');
+    if (then && then.add != null) startAdd(String(then.add)); else { showForm(); renderInvList(); }
+    if (S.problem) { invNotice(S.problem, true); clearProblem(); }
+    $('invItems').scrollTop = 0;
+  }
+  function renderInvList() {
+    const t = totals();
+    $('invSub').textContent = t.all + ' wines · ' + t.bottles + ' bottles on hand · ' + t.out + ' out of stock' +
+      (connected() ? '' : ' · Demo') + (S.settings.pinHash ? '' : ' · Tip: set a manager PIN so only managers open this');
+    const rooms = roomsOf();
+    const opts = [['all', 'All'], ['in', 'In stock'], ['low', '1 or less']].concat(rooms.map((r) => ['room:' + r, r]));
+    if (rooms.length) opts.push(['noroom', 'No room']);
+    if (!opts.some(([k]) => k === INV.filter)) INV.filter = 'all';
+    chips($('invFilters'), opts, INV.filter, (k) => { INV.filter = k; renderInvList(); });
+    const terms = INV.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = S.wines.filter((w) => {
+      const c = countOf(w);
+      if (INV.filter === 'in' && c <= 0) return false;
+      if (INV.filter === 'low' && c > 1) return false;
+      if (INV.filter === 'noroom' && w.room) return false;
+      if (INV.filter.startsWith('room:') && w.room !== INV.filter.slice(5)) return false;
+      const hay = (w.bin + ' ' + w.name + ' ' + (w.room || '')).toLowerCase();
+      return terms.every((x) => hay.includes(x));
+    }).sort(binSort);
+    const box = $('invItems'); box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', S.wines.length ? 'No wine matches.' : 'No wines loaded yet.')); return; }
+    for (const w of list) {
+      const r = wineRow(w, { short: true, noRoom: rooms.length ? 'No room' : '' });
+      if (INV.mode === 'edit' && INV.sel === w.bin) r.classList.add('sel');
+      r.addEventListener('click', () => selectWine(w.bin));
+      box.append(r);
+    }
+  }
+  function setInvMsg(t, bad) { const m = $('invMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); }
+  function invNotice(t, bad) {
+    if ($('invOverlay').hidden) return;
+    if (INV.mode === 'edit' && !findWine(INV.sel)) { INV.mode = 'none'; INV.sel = null; showForm(); }
+    if (!$('invForm').hidden) setInvMsg(t, bad); else $('invEmpty').querySelector('p').textContent = t;
+  }
+  function showForm() {
+    const adding = INV.mode === 'add';
+    const w = INV.mode === 'edit' ? findWine(INV.sel) : null;
+    if (INV.mode === 'edit' && !w) INV.mode = 'none';
+    $('invEmpty').hidden = INV.mode !== 'none';
+    $('invForm').hidden = INV.mode === 'none';
+    if (INV.mode === 'none') return;
+    $('invNumRow').hidden = !adding;
+    $('invKicker').textContent = adding ? 'New wine' : 'Bottle ' + w.bin + (w.pending ? ' · waiting to save' : '');
+    $('invHeading').textContent = adding ? 'Add a wine' : w.name;
+    $('invName').value = adding ? '' : w.name;
+    $('invRoom').value = adding ? '' : (w.room || '');
+    INV.base = adding ? 0 : countOf(w);
+    INV.count = adding ? 1 : INV.base;
+    $('invSave').textContent = adding ? 'Add wine' : 'Save changes';
+    $('invShow').hidden = adding;
+    if (adding) { $('invNum').value = INV.num || ''; checkNum(); }
+    drawRooms(); drawCount();
+    setInvMsg(INV.msg, INV.bad); INV.msg = ''; INV.bad = false;
+  }
+  function drawCount() {
+    const out = $('invCount'); out.textContent = String(INV.count);
+    const changed = INV.mode === 'edit' && INV.count !== INV.base;
+    out.classList.toggle('changed', changed);
+    $('invCountNote').textContent = INV.mode === 'add' ? 'How many bottles are going on the rack now.'
+      : changed ? 'Was ' + INV.base + '. Saving makes Current Inventory ' + INV.count + '.'
+      : 'For after a count or a delivery. Pulls and returns stay on the main screen.';
+  }
+  function drawRooms() {
+    const box = $('invRooms'); box.textContent = '';
+    const cur = $('invRoom').value.trim();
+    for (const r of roomsOf()) {
+      const c = el('button', 'fchip', r); c.type = 'button'; c.setAttribute('aria-pressed', String(r === cur));
+      c.addEventListener('click', () => { touch(); $('invRoom').value = r === cur ? '' : r; drawRooms(); });
+      box.append(c);
+    }
+  }
+  function checkNum() {
+    const inp = $('invNum');
+    const v = inp.value.replace(/\D/g, '').slice(0, 5);
+    if (v !== inp.value) inp.value = v;
+    INV.num = v;
+    const msg = $('invNumMsg'); msg.className = 'hint';
+    if (!v) { msg.textContent = 'The number for the rack label and wine list.'; return false; }
+    if (v[0] === '0') { msg.textContent = 'Bottle numbers do not start with 0.'; msg.classList.add('bad'); return false; }
+    const w = findWine(v);
+    if (w) { msg.textContent = 'Bottle ' + v + ' is already ' + w.name + '.'; msg.classList.add('bad'); return false; }
+    msg.textContent = 'Bottle ' + v + ' is free.'; msg.classList.add('good'); return true;
+  }
+  function selectWine(bin) { touch(); INV.mode = 'edit'; INV.sel = bin; showForm(); renderInvList(); }
+  function startAdd(num) {
+    INV.mode = 'add'; INV.sel = null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5);
+    showForm(); renderInvList();
+    setTimeout(() => { const f = $(INV.num && !findWine(INV.num) ? 'invName' : 'invNum'); if (f) f.focus(); }, 60);
+  }
+  $('invAddBtn').addEventListener('click', () => startAdd(''));
+  $('invCancel').addEventListener('click', () => { INV.mode = 'none'; INV.sel = null; showForm(); renderInvList(); });
+  $('invShow').addEventListener('click', () => { if (INV.sel) showOnMain(INV.sel, 'invOverlay'); });
+  $('invSearch').addEventListener('input', (e) => { touch(); INV.q = e.target.value; renderInvList(); });
+  $('invNum').addEventListener('input', checkNum);
+  $('invRoom').addEventListener('input', drawRooms);
+  $('invForm').querySelector('.stepper').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-step]');
+    if (!b) return;
+    INV.count = b.dataset.step === 'zero' ? 0 : Math.max(0, Math.min(9999, INV.count + Number(b.dataset.step)));
+    drawCount();
+  });
+  const savedWhere = () => !connected() ? 'Demo only: nothing goes to the sheet.' : navigator.onLine === false ? 'It goes to the sheet when Wi-Fi is back.' : 'Sending it to the sheet now.';
+  const roomBlocked = () => connected() && S.meta && S.meta.canRoom === false;
+  function queueOrApply(op) {
+    if (connected()) {
+      S.queue.push(Object.assign({ id: uid(), at: Date.now() }, op));
+      overlayPending(); save('queue', S.queue); save('wines', S.wines);
+      scheduleSync(250);
+    } else if (op.type === 'add') {
+      S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: op.value, par: '', history: [] });
+      save('wines', S.wines);
+    } else {
+      const w = findWine(op.bin);
+      if (!w) return;
+      if (op.type === 'set') w.onHand = op.value;
+      if (op.name != null) w.name = op.name;
+      if (op.room != null) w.room = op.room;
+      save('wines', S.wines);
+    }
+    render();
+  }
+  $('invForm').addEventListener('submit', (e) => {
+    e.preventDefault(); touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const name = $('invName').value.replace(/\s+/g, ' ').trim();
+    const room = $('invRoom').value.replace(/\s+/g, ' ').trim();
+    if (INV.mode === 'add') {
+      if (!checkNum()) { setInvMsg(INV.num ? 'Pick a bottle number that is not in use.' : 'Type the bottle number.', true); return; }
+      if (!name) { setInvMsg('Type the wine\'s name.', true); return; }
+      if (room && roomBlocked()) { setInvMsg('The sheet has no column headed Room, so rooms cannot be saved yet. Clear the room or add that column.', true); return; }
+      const bin = INV.num;
+      queueOrApply({ type: 'add', bin, name, room, value: INV.count, verb: 'Added' });
+      INV.mode = 'edit'; INV.sel = bin; INV.msg = 'Added ' + name + ' as bottle ' + bin + '. ' + savedWhere();
+      showForm(); renderInvList();
+      return;
+    }
+    const w = findWine(INV.sel);
+    if (!w) return;
+    if (!name) { setInvMsg('The wine needs a name.', true); return; }
+    const edit = {};
+    if (name !== w.name) edit.name = name;
+    if (room !== (w.room || '')) {
+      if (roomBlocked()) { setInvMsg('The sheet has no column headed Room, so rooms cannot be saved yet. Add one next to the wine names.', true); return; }
+      edit.room = room;
+    }
+    const countChanged = INV.count !== countOf(w);
+    if (!Object.keys(edit).length && !countChanged) { setInvMsg('Nothing changed.', false); return; }
+    if (Object.keys(edit).length) queueOrApply(Object.assign({ type: 'edit', bin: w.bin, verb: 'Changed' }, edit));
+    if (countChanged) queueOrApply({ type: 'set', bin: w.bin, value: INV.count, verb: 'Count set' });
+    INV.msg = 'Saved. ' + savedWhere();
+    showForm(); renderInvList();
+  });
+
   /* ---------- Manager PIN ---------- */
   async function hash(s) {
     try {
@@ -328,11 +699,11 @@
       return Array.from(new Uint8Array(d)).map((x) => x.toString(16).padStart(2, '0')).join('');
     } catch (e) { return 'plain:' + s; }
   }
-  let pinMode = 'unlock'; let pinBuf = ''; let pinFirst = '';
-  function openPin(mode) {
-    pinMode = mode; pinBuf = ''; pinFirst = '';
+  let pinMode = 'unlock'; let pinBuf = ''; let pinFirst = ''; let pinNext = null;
+  function openPin(mode, next, why) {
+    pinMode = mode; pinBuf = ''; pinFirst = ''; pinNext = next || null;
     $('pinTitle').textContent = mode === 'unlock' ? 'Manager PIN' : 'Set a manager PIN';
-    $('pinMsg').textContent = mode === 'unlock' ? 'Enter the 4-digit PIN to open settings.' : 'Choose 4 digits. Staff will not see settings without it.';
+    $('pinMsg').textContent = mode === 'unlock' ? 'Enter the 4-digit PIN to ' + (why || 'open settings') + '.' : 'Choose 4 digits. Staff will not see settings or inventory management without it.';
     drawPin(); openOverlay('pinOverlay');
   }
   function drawPin() { [...$('pinDots').children].forEach((d, i) => d.classList.toggle('on', i < pinBuf.length)); }
@@ -346,7 +717,7 @@
     const entered = pinBuf;
     setTimeout(async () => {
       if (pinMode === 'unlock') {
-        if (await hash(entered) === S.settings.pinHash) { closeOverlay('pinOverlay'); openSettings(); }
+        if (await hash(entered) === S.settings.pinHash) { closeOverlay('pinOverlay'); (pinNext || openSettings)(); }
         else { pinBuf = ''; drawPin(); $('pinMsg').textContent = 'That PIN is not right. Try again.'; }
       } else if (!pinFirst) {
         pinFirst = entered; pinBuf = ''; drawPin(); $('pinMsg').textContent = 'Enter the same 4 digits again.';
@@ -362,7 +733,7 @@
   function gate() { if (S.settings.pinHash) openPin('unlock'); else openSettings(); }
   $('gearBtn').addEventListener('click', gate);
   $('syncBtn').addEventListener('click', () => {
-    if (S.sync.state === 'ok' || S.sync.state === 'busy') { syncNow(); return; }
+    if ((S.sync.state === 'ok' && !S.problem) || S.sync.state === 'busy') { syncNow(); return; }
     gate();
   });
 
@@ -378,6 +749,7 @@
     $('settingsStatus').textContent = (setupFromLink && !connected())
       ? 'The sheet\'s address came from the setup link. Type the tablet key and tap Connect.' + (st.pinHash ? '' : ' Set a manager PIN too, so staff cannot change these settings.')
       : (st.pinHash ? '' : 'Tip: set a manager PIN so staff cannot change these settings. ') + statusLine();
+    if (S.problem) { $('settingsStatus').textContent = S.problem + ' ' + statusLine(); clearProblem(); }
     if (window.__PREVIEW__) {
       $('connectBtn').disabled = true;
       $('settingsStatus').textContent = 'This is a preview inside Claude, so it cannot reach Google. The working version opens from the Google Sheet script\'s own link (see the setup guide).';
@@ -405,6 +777,7 @@
     S.queue = []; save('queue', S.queue);
     S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines);
     S.meta = null; save('meta', null);
+    S.recent = []; save('recent', S.recent);
     S.bin = ''; S.last = null;
     setSync('demo'); render(); openSettings();
   });
@@ -417,8 +790,8 @@
     try {
       const res = await server('list');
       S.settings.linked = true; save('settings', S.settings);
-      S.wines = res.wines; S.meta = metaFrom(res); S.queue = [];
-      save('wines', S.wines); save('meta', S.meta); save('queue', S.queue);
+      S.wines = res.wines; S.meta = metaFrom(res); S.queue = []; S.recent = res.recent || [];
+      save('wines', S.wines); save('meta', S.meta); save('queue', S.queue); save('recent', S.recent);
       S.bin = ''; S.last = null;
       setSync('ok'); render();
       $('fileText').textContent = 'Connected to ' + S.meta.name;
@@ -454,7 +827,16 @@
     const m = /^([A-Z]+):\s*/.exec(msg);
     const e = new Error(m ? msg.slice(m[0].length) : msg); e.code = m ? m[1] : ''; throw e;
   }
-  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [] });
+  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false });
+  // What goes to the script for each waiting change.
+  function wireOp(o) {
+    const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };
+    if (o.type === 'set') Object.assign(out, { type: 'set', value: o.value });
+    else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value });
+    else if (o.type === 'edit') { out.type = 'edit'; if (o.name != null) out.name = o.name; if (o.room != null) out.room = o.room; }
+    else out.delta = o.delta;
+    return out;
+  }
 
   let syncing = false; let syncTimer = null;
   function scheduleSync(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
@@ -468,15 +850,20 @@
     try {
       const batch = S.queue.slice(0, 40);
       const res = batch.length
-        ? await server('apply', { ops: batch.map((o) => ({ id: o.id, bin: o.bin, delta: o.delta, verb: o.verb, at: o.at, device: S.settings.device })) })
+        ? await server('apply', { ops: batch.map(wireOp) })
         : await server('list');
       const applied = res.applied || []; const lostIds = res.lost || [];
+      const rejected = res.rejected || []; const rejIds = rejected.map((r) => r.id);
       const lost = S.queue.filter((o) => lostIds.includes(o.id));
-      S.queue = S.queue.filter((o) => !applied.includes(o.id) && !lostIds.includes(o.id));
+      S.queue = S.queue.filter((o) => !applied.includes(o.id) && !lostIds.includes(o.id) && !rejIds.includes(o.id));
       S.wines = res.wines || S.wines; S.meta = metaFrom(res);
-      save('queue', S.queue); save('wines', S.wines); save('meta', S.meta);
-      if (lost.length) setSync('error', 'Bottle ' + [...new Set(lost.map((o) => o.bin))].join(', ') + ' is no longer in the sheet');
-      else setSync('ok');
+      if (Array.isArray(res.recent)) S.recent = res.recent;
+      overlayPending();
+      save('queue', S.queue); save('wines', S.wines); save('meta', S.meta); save('recent', S.recent);
+      // A change the sheet refused stays on screen until a manager sees it (settings or inventory management).
+      const refused = rejected.map((r) => r.why).concat(lost.length ? ['Bottle ' + [...new Set(lost.map((o) => o.bin))].join(', ') + ' is no longer in the sheet.'] : []);
+      if (refused.length) { S.problem = 'Not saved: ' + refused.join(' '); save('problem', S.problem); invNotice(S.problem, true); }
+      setSync('ok');
       render();
       if (S.queue.length) scheduleSync(400);
     } catch (e) {

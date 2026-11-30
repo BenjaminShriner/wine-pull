@@ -14,11 +14,15 @@
 <div id="stage">
 
   <header class="top">
+    <button type="button" id="menuBtn" class="menu-btn" aria-label="Menu" aria-haspopup="dialog">
+      <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6.5h16"></path><path d="M4 12h16"></path><path d="M4 17.5h16"></path></svg>
+    </button>
     <div class="brand">
       <span class="wordmark">Joseph Decuis</span>
       <span class="divider"></span>
       <span class="appname">Wine pull</span>
     </div>
+    <div id="totals" class="totals" aria-live="polite"></div>
     <button type="button" id="syncBtn" class="sync" aria-label="Sync status and settings">
       <span id="syncIcon" class="sync-icon" aria-hidden="true"></span>
       <span id="syncText">Starting…</span>
@@ -99,9 +103,115 @@
       <div id="viewMissing" class="view message" hidden>
         <h1 id="missingTitle">No wine with that number</h1>
         <p id="missingText">Check the number, or ask a manager to add it to the Google Sheet.</p>
+        <button type="button" id="missingAdd" class="ghost missing-add">Add it as a new wine</button>
       </div>
     </section>
   </main>
+
+  <!-- Menu -->
+  <div id="menuOverlay" class="overlay overlay-left" hidden>
+    <nav class="drawer" aria-label="Menu">
+      <div class="drawer-head">
+        <span class="wordmark">Joseph Decuis</span>
+        <button type="button" class="close" data-close="menuOverlay">Close</button>
+      </div>
+      <button type="button" id="menuInv" class="drawer-item">
+        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5z"></path><path d="M3 7.5V16.5L12 21l9-4.5V7.5"></path><path d="M12 12v9"></path></svg>
+        <span class="di-text"><b>Inventory management</b><small>Add new wines, count bottles, set rooms</small></span>
+        <span id="menuInvLock" class="di-lock" hidden>PIN</span>
+      </button>
+      <button type="button" id="menuLow" class="drawer-item">
+        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4.5"></path><path d="M12 17v.01"></path></svg>
+        <span class="di-text"><b>Low inventory</b><small>Wines with 1 bottle or less</small></span>
+        <span id="menuLowCount" class="di-badge"></span>
+      </button>
+      <button type="button" id="menuSold" class="drawer-item">
+        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+        <span class="di-text"><b>Recently sold</b><small>Bottles pulled, newest first</small></span>
+        <span id="menuSoldCount" class="di-badge"></span>
+      </button>
+      <div id="menuFoot" class="drawer-foot"></div>
+    </nav>
+  </div>
+
+  <!-- Low inventory -->
+  <div id="lowOverlay" class="overlay" hidden>
+    <div class="sheet list-sheet">
+      <div class="sheet-head">
+        <div><h2>Low inventory</h2><div id="lowSub" class="sub"></div></div>
+        <button type="button" class="close" data-close="lowOverlay">Close</button>
+      </div>
+      <div id="lowFilters" class="filters" role="group" aria-label="Show"></div>
+      <div id="lowList" class="results" role="list"></div>
+    </div>
+  </div>
+
+  <!-- Recently sold -->
+  <div id="soldOverlay" class="overlay" hidden>
+    <div class="sheet list-sheet">
+      <div class="sheet-head">
+        <div><h2>Recently sold</h2><div id="soldSub" class="sub"></div></div>
+        <button type="button" class="close" data-close="soldOverlay">Close</button>
+      </div>
+      <div id="soldStats" class="stats"></div>
+      <div id="soldList" class="results" role="list"></div>
+    </div>
+  </div>
+
+  <!-- Inventory management -->
+  <div id="invOverlay" class="overlay" hidden>
+    <div class="sheet inv-sheet">
+      <div class="sheet-head">
+        <div><h2>Inventory management</h2><div id="invSub" class="sub"></div></div>
+        <button type="button" id="invAddBtn" class="solid">+ Add a wine</button>
+        <button type="button" class="close" data-close="invOverlay">Done</button>
+      </div>
+      <div class="inv-body">
+        <div class="inv-list">
+          <input id="invSearch" type="search" autocomplete="off" placeholder="Bottle number or wine" aria-label="Search wines">
+          <div id="invFilters" class="filters" role="group" aria-label="Show"></div>
+          <div id="invItems" class="results" role="list"></div>
+        </div>
+        <div class="inv-edit">
+          <div id="invEmpty" class="view message inv-empty">
+            <h1>Pick a wine</h1>
+            <p>Tap a wine on the left to change its count, name or room, or tap Add a wine for a new bottle number.</p>
+          </div>
+          <form id="invForm" class="inv-form" autocomplete="off" hidden>
+            <div class="inv-title"><span id="invKicker" class="kicker"></span><h3 id="invHeading"></h3></div>
+            <div id="invNumRow" class="field">
+              <label for="invNum">Bottle number</label>
+              <input id="invNum" type="text" inputmode="numeric" maxlength="5" spellcheck="false">
+              <span id="invNumMsg" class="hint"></span>
+            </div>
+            <div class="field"><label for="invName">Wine</label><input id="invName" type="text" maxlength="120" spellcheck="false" autocapitalize="words"></div>
+            <div class="field">
+              <label for="invRoom">Room</label>
+              <div class="room-row"><input id="invRoom" type="text" maxlength="60" spellcheck="false" autocapitalize="words"><div id="invRooms" class="room-chips"></div></div>
+            </div>
+            <div class="field">
+              <label id="invCountLabel">Bottles on hand</label>
+              <div class="stepper" role="group" aria-labelledby="invCountLabel">
+                <button type="button" class="step" data-step="-1" aria-label="One fewer">−1</button>
+                <output id="invCount" class="step-value">0</output>
+                <button type="button" class="step" data-step="1" aria-label="One more">+1</button>
+                <button type="button" class="step" data-step="6" aria-label="Six more">+6</button>
+                <button type="button" class="step" data-step="12" aria-label="Twelve more">+12</button>
+                <button type="button" class="step step-zero" data-step="zero">Set to 0</button>
+              </div>
+              <span id="invCountNote" class="hint"></span>
+            </div>
+            <div class="row inv-actions">
+              <button type="submit" id="invSave" class="solid">Save</button>
+              <button type="button" id="invCancel" class="ghost">Cancel</button>
+              <button type="button" id="invShow" class="ghost">Show on main screen</button>
+            </div>
+            <p id="invMsg" class="inv-msg" role="status"></p>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Find by name -->
   <div id="searchOverlay" class="overlay" hidden>
