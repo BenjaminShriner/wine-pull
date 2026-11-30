@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="house">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=overlays-content">
+<meta name="theme-color" content="#f8f7f2">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Wine Pull</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+
+  <header class="top">
+    <div class="brand">
+      <span class="wordmark">Joseph Decuis</span>
+      <span class="divider"></span>
+      <span class="appname">Wine pull</span>
+    </div>
+    <button type="button" id="syncBtn" class="sync" aria-label="Sync status and settings">
+      <span id="syncIcon" class="sync-icon" aria-hidden="true"></span>
+      <span id="syncText">Starting…</span>
+    </button>
+    <button type="button" id="gearBtn" class="gear" aria-label="Manager settings">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+    </button>
+  </header>
+
+  <main class="work">
+    <section class="left" aria-label="Bottle number">
+      <div class="binbox">
+        <span class="label">Bottle number</span>
+        <span id="binValue" class="binvalue"></span>
+        <span id="binPlaceholder" class="binplaceholder">Type a number</span>
+      </div>
+      <div class="keypad" id="keypad">
+        <button type="button" class="key" data-k="1">1</button>
+        <button type="button" class="key" data-k="2">2</button>
+        <button type="button" class="key" data-k="3">3</button>
+        <button type="button" class="key" data-k="4">4</button>
+        <button type="button" class="key" data-k="5">5</button>
+        <button type="button" class="key" data-k="6">6</button>
+        <button type="button" class="key" data-k="7">7</button>
+        <button type="button" class="key" data-k="8">8</button>
+        <button type="button" class="key" data-k="9">9</button>
+        <button type="button" class="key key-word" data-k="clear" aria-label="Clear bottle number">Clear</button>
+        <button type="button" class="key" data-k="0">0</button>
+        <button type="button" class="key" data-k="back" aria-label="Delete last digit">
+          <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"></path><path d="m17 9-6 6"></path><path d="m11 9 6 6"></path></svg>
+        </button>
+      </div>
+      <button type="button" id="findBtn" class="ghost find">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span>Find by name instead</span>
+      </button>
+    </section>
+
+    <section class="panel" aria-label="Wine">
+      <div id="viewFound" class="view found" hidden>
+        <div class="tags">
+          <span id="binChip" class="chip"></span>
+          <span id="roomChip" class="chip chip-room" hidden></span>
+          <button type="button" id="aboutBtn" class="about">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 7.5v.01"></path></svg>
+            <span>About this wine</span>
+          </button>
+        </div>
+        <div class="info">
+          <div class="namecol">
+            <h1 id="wineName" class="winename"></h1>
+            <p id="wineMeta" class="winemeta"></p>
+          </div>
+          <div class="countcol">
+            <div id="count" class="count"></div>
+            <div class="countlabel"><span id="leftLabel"></span><br><span id="parLabel"></span></div>
+          </div>
+        </div>
+        <div id="strip" class="strip" role="status">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16.5v.01"></path></svg>
+          <span id="stripText"></span>
+        </div>
+        <button type="button" id="pullBtn" class="pull">Pull 1 bottle</button>
+        <div class="bottom">
+          <button type="button" id="returnBtn" class="ghost return">Return 1</button>
+          <div id="lastBox" class="lastbox" hidden>
+            <span id="lastText"></span>
+            <button type="button" id="undoBtn" class="undo">Undo</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="viewEmpty" class="view message">
+        <h1>Type a bottle number</h1>
+        <p>It is on the wine list and on each rack label. The wine shows here as soon as the number matches.</p>
+      </div>
+
+      <div id="viewMissing" class="view message" hidden>
+        <h1 id="missingTitle">No wine with that number</h1>
+        <p id="missingText">Check the number, or ask a manager to add it to the Google Sheet.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Find by name -->
+  <div id="searchOverlay" class="overlay" hidden>
+    <div class="sheet search">
+      <div class="sheet-head">
+        <input id="searchInput" type="search" autocomplete="off" placeholder="Wine, producer, grape or region" aria-label="Search wines">
+        <button type="button" class="close" data-close="searchOverlay">Close</button>
+      </div>
+      <div id="searchList" class="results" role="list"></div>
+    </div>
+  </div>
+
+  <!-- About this wine -->
+  <div id="aboutOverlay" class="overlay" hidden>
+    <div class="sheet about-sheet">
+      <div class="sheet-head">
+        <div>
+          <div id="aboutKicker" class="kicker"></div>
+          <h2 id="aboutName" class="about-name"></h2>
+        </div>
+        <button type="button" class="close" data-close="aboutOverlay">Close</button>
+      </div>
+      <div class="about-body">
+        <dl id="aboutFacts" class="facts"></dl>
+        <div class="about-text">
+          <div id="aboutNotesWrap" hidden><h3>Tasting notes</h3><p id="aboutNotes"></p></div>
+          <div id="aboutPairsWrap" hidden><h3>Pairs with</h3><p id="aboutPairs"></p></div>
+          <div id="aboutHistWrap" hidden><h3>Earlier counts</h3><dl id="aboutHist" class="facts hist"></dl></div>
+          <p id="aboutNone" class="muted" hidden>Nothing else is recorded for this wine in the sheet.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manager PIN -->
+  <div id="pinOverlay" class="overlay" hidden>
+    <div class="sheet pin-sheet">
+      <div class="sheet-head">
+        <h2 id="pinTitle">Manager PIN</h2>
+        <button type="button" class="close" data-close="pinOverlay">Close</button>
+      </div>
+      <div class="pin-dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
+      <p id="pinMsg" class="pin-msg">Enter the 4-digit PIN to open settings.</p>
+      <div class="keypad pinpad" id="pinpad">
+        <button type="button" class="key" data-p="1">1</button><button type="button" class="key" data-p="2">2</button><button type="button" class="key" data-p="3">3</button>
+        <button type="button" class="key" data-p="4">4</button><button type="button" class="key" data-p="5">5</button><button type="button" class="key" data-p="6">6</button>
+        <button type="button" class="key" data-p="7">7</button><button type="button" class="key" data-p="8">8</button><button type="button" class="key" data-p="9">9</button>
+        <span></span><button type="button" class="key" data-p="0">0</button><button type="button" class="key key-word" data-p="back" aria-label="Delete last digit">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="settingsOverlay" class="overlay" hidden>
+    <div class="sheet settings">
+      <div class="sheet-head">
+        <h2>Settings</h2>
+        <button type="button" class="close" data-close="settingsOverlay">Done</button>
+      </div>
+      <div class="settings-body">
+        <section class="card">
+          <h3>1. Google Sheet</h3>
+          <div id="urlRow" class="stack">
+            <label for="setUrl">Script web app address</label>
+            <input id="setUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+          </div>
+          <label for="setKey">Tablet key (the one typed at the top of the script)</label>
+          <input id="setKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <div class="row">
+            <button type="button" id="connectBtn" class="solid">Connect</button>
+            <span id="fileText" class="muted"></span>
+          </div>
+        </section>
+        <section class="card">
+          <h3>2. This tablet</h3>
+          <div class="two">
+            <div><label for="setDevice">Tablet name (shows in the log)</label><input id="setDevice" type="text" autocomplete="off"></div>
+            <div><label for="setTheme">Screen style</label>
+              <select id="setTheme">
+                <option value="auto">Automatic: lights down from 5 PM to 6 AM</option>
+                <option value="house">House style (light)</option>
+                <option value="night">Lights down (dark)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" id="pinSetBtn" class="ghost">Set manager PIN</button>
+            <button type="button" id="syncNowBtn" class="ghost">Sync now</button>
+            <button type="button" id="demoBtn" class="ghost danger">Disconnect, back to demo</button>
+          </div>
+          <p id="settingsStatus" class="muted"></p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
