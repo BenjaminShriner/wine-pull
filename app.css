@@ -242,9 +242,29 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;display
 .step{height:64px;min-width:76px;padding:0 14px;border-radius:12px;border:1px solid var(--keyEdge);background:var(--key);font-weight:900;font-size:22px}
 .step:active{background:var(--keyDown)}
 .step-zero{font-size:17px;font-weight:700;margin-left:8px}
-.step-value{min-width:116px;height:64px;display:flex;align-items:center;justify-content:center;border-radius:12px;border:2px solid var(--gold);font-weight:900;font-size:38px;font-variant-numeric:tabular-nums}
+.step-value{min-width:130px;height:64px;padding:0 16px;display:flex;align-items:center;justify-content:center;border-radius:12px;border:2px solid var(--gold);background:var(--field);font-weight:900;font-size:38px;font-variant-numeric:tabular-nums}
+.step-value:active{background:var(--keyDown)}
+.step-pad{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;padding:0 18px}
 .step-value.changed{color:var(--chip)}
 .inv-actions{margin-top:4px}
 .inv-actions .solid,.inv-actions .ghost{height:60px}
 .inv-msg{margin:0;font-size:18px;font-weight:700;min-height:24px;color:var(--good)}
 .inv-msg.bad{color:var(--bad)}
+
+/* Remove from list, number pad */
+.inv-actions{align-items:center}
+.inv-remove{margin-left:auto}
+.inv-confirm{border:1px solid var(--lastEdge);background:var(--lastBgS);color:var(--ink);border-radius:14px;padding:16px 20px}
+.inv-confirm p{margin:0 0 4px;font-size:19px;line-height:1.5}
+.inv-confirm .row{margin-top:8px}
+.inv-confirm .ghost{height:56px;padding:0 22px;background:var(--panel)}
+.inv-removed{display:flex;align-items:center;gap:16px;margin-top:10px;border-radius:12px;background:var(--lastBg);padding:10px 10px 10px 20px;font-size:19px;color:var(--ink);max-width:36em}
+.inv-removed span{flex:1;min-width:0;line-height:1.4}
+.count-sheet{max-width:500px}
+.pad-value{margin:20px 28px 0;height:96px;border-radius:16px;border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:64px;font-variant-numeric:tabular-nums}
+.pad-value.fresh{color:var(--muted)}
+.count-sheet .pin-msg{margin:10px 24px 12px}
+.count-sheet .pinpad .key{height:70px}
+.count-sheet .pinpad{padding:0 28px 14px}
+.pad-actions{padding:0 28px 24px}
+.pad-actions .solid{width:100%;height:68px;font-size:24px}

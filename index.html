@@ -176,6 +176,10 @@
           <div id="invEmpty" class="view message inv-empty">
             <h1>Pick a wine</h1>
             <p>Tap a wine on the left to change its count, name or room, or tap Add a wine for a new bottle number.</p>
+            <div id="invRemoved" class="inv-removed" hidden>
+              <span id="invRemovedText"></span>
+              <button type="button" id="invUndoRemove" class="undo">Undo</button>
+            </div>
           </div>
           <form id="invForm" class="inv-form" autocomplete="off" hidden>
             <div class="inv-title"><span id="invKicker" class="kicker"></span><h3 id="invHeading"></h3></div>
@@ -193,23 +197,51 @@
               <label id="invCountLabel">Bottles on hand</label>
               <div class="stepper" role="group" aria-labelledby="invCountLabel">
                 <button type="button" class="step" data-step="-1" aria-label="One fewer">−1</button>
-                <output id="invCount" class="step-value">0</output>
+                <button type="button" id="invCount" class="step-value" aria-label="Type the number of bottles">0</button>
                 <button type="button" class="step" data-step="1" aria-label="One more">+1</button>
-                <button type="button" class="step" data-step="6" aria-label="Six more">+6</button>
-                <button type="button" class="step" data-step="12" aria-label="Twelve more">+12</button>
-                <button type="button" class="step step-zero" data-step="zero">Set to 0</button>
+                <button type="button" id="invCountPad" class="step step-pad">
+                  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"></path></svg>
+                  <span>Type a number</span>
+                </button>
               </div>
               <span id="invCountNote" class="hint"></span>
             </div>
-            <div class="row inv-actions">
+            <div id="invActions" class="row inv-actions">
               <button type="submit" id="invSave" class="solid">Save</button>
               <button type="button" id="invCancel" class="ghost">Cancel</button>
               <button type="button" id="invShow" class="ghost">Show on main screen</button>
+              <button type="button" id="invRemove" class="ghost danger inv-remove">Remove from list</button>
+            </div>
+            <div id="invConfirm" class="inv-confirm" hidden>
+              <p id="invConfirmText"></p>
+              <div class="row">
+                <button type="button" id="invRemoveYes" class="solid">Remove from list</button>
+                <button type="button" id="invRemoveNo" class="ghost">Keep it</button>
+              </div>
             </div>
             <p id="invMsg" class="inv-msg" role="status"></p>
           </form>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Number pad for a bottle count -->
+  <div id="countOverlay" class="overlay" hidden>
+    <div class="sheet pin-sheet count-sheet">
+      <div class="sheet-head">
+        <div><h2>Bottles on hand</h2><div id="padSub" class="sub"></div></div>
+        <button type="button" class="close" data-close="countOverlay">Cancel</button>
+      </div>
+      <div id="padValue" class="pad-value" aria-live="polite">0</div>
+      <p id="padHint" class="pin-msg"></p>
+      <div class="keypad pinpad" id="countPad">
+        <button type="button" class="key" data-c="1">1</button><button type="button" class="key" data-c="2">2</button><button type="button" class="key" data-c="3">3</button>
+        <button type="button" class="key" data-c="4">4</button><button type="button" class="key" data-c="5">5</button><button type="button" class="key" data-c="6">6</button>
+        <button type="button" class="key" data-c="7">7</button><button type="button" class="key" data-c="8">8</button><button type="button" class="key" data-c="9">9</button>
+        <button type="button" class="key key-word" data-c="clear">Clear</button><button type="button" class="key" data-c="0">0</button><button type="button" class="key key-word" data-c="back" aria-label="Delete last digit">Back</button>
+      </div>
+      <div class="pad-actions"><button type="button" id="padSet" class="solid">Set</button></div>
     </div>
   </div>
 

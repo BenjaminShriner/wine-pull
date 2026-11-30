@@ -102,6 +102,10 @@
         if (!w) continue;
         if (op.name != null) w.name = op.name;
         if (op.room != null) w.room = op.room;
+      } else if (op.type === 'remove') {
+        S.wines = S.wines.filter((w) => w.bin !== op.bin);
+      } else if (op.type === 'restore' && !findWine(op.bin)) {
+        S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [], pending: true });
       }
     }
   }
@@ -290,13 +294,13 @@
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
     ['menuOverlay', 'lowOverlay', 'soldOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
-    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) closeOverlay('invOverlay');
+    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('invOverlay'); }
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.last = null; render(); }
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay'];
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
   function closeOverlay(id) {
@@ -532,7 +536,7 @@
   const INV_EMPTY_TEXT = $('invEmpty').querySelector('p').textContent;
   function openInventory(then) {
     INV.filter = 'all'; INV.q = ''; $('invSearch').value = '';
-    INV.mode = 'none'; INV.sel = null; INV.msg = '';
+    INV.mode = 'none'; INV.sel = null; INV.msg = ''; INV.removed = null; showRemoved();
     $('invEmpty').querySelector('p').textContent = INV_EMPTY_TEXT;
     openOverlay('invOverlay');
     if (then && then.add != null) startAdd(String(then.add)); else { showForm(); renderInvList(); }
@@ -589,6 +593,8 @@
     INV.count = adding ? 1 : INV.base;
     $('invSave').textContent = adding ? 'Add wine' : 'Save changes';
     $('invShow').hidden = adding;
+    $('invRemove').hidden = adding;
+    $('invConfirm').hidden = true; $('invActions').hidden = false;
     if (adding) { $('invNum').value = INV.num || ''; checkNum(); }
     drawRooms(); drawCount();
     setInvMsg(INV.msg, INV.bad); INV.msg = ''; INV.bad = false;
@@ -622,9 +628,9 @@
     if (w) { msg.textContent = 'Bottle ' + v + ' is already ' + w.name + '.'; msg.classList.add('bad'); return false; }
     msg.textContent = 'Bottle ' + v + ' is free.'; msg.classList.add('good'); return true;
   }
-  function selectWine(bin) { touch(); INV.mode = 'edit'; INV.sel = bin; showForm(); renderInvList(); }
+  function selectWine(bin) { touch(); INV.mode = 'edit'; INV.sel = bin; INV.removed = null; showRemoved(); showForm(); renderInvList(); }
   function startAdd(num) {
-    INV.mode = 'add'; INV.sel = null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5);
+    INV.mode = 'add'; INV.sel = null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5); INV.removed = null; showRemoved();
     showForm(); renderInvList();
     setTimeout(() => { const f = $(INV.num && !findWine(INV.num) ? 'invName' : 'invNum'); if (f) f.focus(); }, 60);
   }
@@ -640,6 +646,79 @@
     INV.count = b.dataset.step === 'zero' ? 0 : Math.max(0, Math.min(9999, INV.count + Number(b.dataset.step)));
     drawCount();
   });
+  /* Number pad for the bottle count */
+  let padBuf = '0'; let padFresh = true;
+  function openCountPad() {
+    touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    padBuf = String(INV.count); padFresh = true;
+    const w = INV.mode === 'edit' ? findWine(INV.sel) : null;
+    $('padSub').textContent = w ? 'Bottle ' + w.bin + ' · ' + w.name : (INV.num ? 'New wine · bottle ' + INV.num : 'New wine');
+    drawPad(); openOverlay('countOverlay');
+  }
+  function drawPad() {
+    $('padValue').textContent = padBuf;
+    $('padValue').classList.toggle('fresh', padFresh);
+    const n = Number(padBuf);
+    $('padSet').textContent = 'Set to ' + n + (n === 1 ? ' bottle' : ' bottles');
+    $('padHint').textContent = INV.mode === 'edit' ? (padFresh ? 'Type the number you counted. ' : '') + 'It was ' + INV.base + '.' : 'Bottles going on the rack now.';
+  }
+  $('countPad').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-c]');
+    if (!b) return;
+    touch();
+    const c = b.dataset.c;
+    if (c === 'clear') { padBuf = '0'; padFresh = false; }
+    else if (c === 'back') { padBuf = padFresh ? '0' : padBuf.slice(0, -1) || '0'; padFresh = false; }
+    else if (padFresh || padBuf === '0') { padBuf = c; padFresh = false; }
+    else if (padBuf.length < 4) padBuf += c;
+    drawPad();
+  });
+  $('padSet').addEventListener('click', () => {
+    touch();
+    INV.count = Math.min(9999, Number(padBuf) || 0);
+    closeOverlay('countOverlay'); drawCount();
+  });
+  $('invCount').addEventListener('click', openCountPad);
+  $('invCountPad').addEventListener('click', openCountPad);
+
+  /* Remove a wine from the list: OLD goes in front of its number in the sheet; the row stays */
+  function showRemoved() {
+    const r = INV.removed;
+    $('invRemoved').hidden = !r;
+    if (r) $('invRemovedText').textContent = 'Removed ' + r.name + ' (bottle ' + r.bin + '). ' + savedWhere();
+  }
+  $('invRemove').addEventListener('click', () => {
+    touch();
+    const w = findWine(INV.sel);
+    if (!w) return;
+    const c = countOf(w);
+    $('invConfirmText').textContent = 'Remove ' + w.name + ' (bottle ' + w.bin + ') from the list? Its row stays in the sheet with OLD in front of the number, so ' +
+      w.bin + ' can be used for another wine.' + (c > 0 ? ' The count still shows ' + c + (c === 1 ? ' bottle.' : ' bottles.') : '');
+    $('invActions').hidden = true; $('invConfirm').hidden = false; setInvMsg('');
+  });
+  $('invRemoveNo').addEventListener('click', () => { touch(); $('invConfirm').hidden = true; $('invActions').hidden = false; });
+  $('invRemoveYes').addEventListener('click', () => {
+    touch();
+    const w = findWine(INV.sel);
+    if (!w) return;
+    const snap = { bin: w.bin, name: w.name, room: w.room || '', onHand: countOf(w), history: w.history || [] };
+    queueOrApply({ type: 'remove', bin: w.bin, verb: 'Removed' });
+    INV.mode = 'none'; INV.sel = null; INV.removed = snap;
+    showForm(); renderInvList(); showRemoved();
+  });
+  $('invUndoRemove').addEventListener('click', () => {
+    touch();
+    const r = INV.removed;
+    if (!r) return;
+    const other = findWine(r.bin);
+    if (other) { $('invRemovedText').textContent = 'Bottle ' + r.bin + ' is now ' + other.name + ', so the old wine cannot come back.'; return; }
+    queueOrApply(Object.assign({ type: 'restore', verb: 'Brought back' }, r));
+    INV.removed = null; showRemoved();
+    INV.mode = 'edit'; INV.sel = r.bin; INV.msg = 'Brought back ' + r.name + '. ' + savedWhere();
+    showForm(); renderInvList();
+  });
+
   const savedWhere = () => !connected() ? 'Demo only: nothing goes to the sheet.' : navigator.onLine === false ? 'It goes to the sheet when Wi-Fi is back.' : 'Sending it to the sheet now.';
   const roomBlocked = () => connected() && S.meta && S.meta.canRoom === false;
   function queueOrApply(op) {
@@ -649,6 +728,12 @@
       scheduleSync(250);
     } else if (op.type === 'add') {
       S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: op.value, par: '', history: [] });
+      save('wines', S.wines);
+    } else if (op.type === 'remove') {
+      S.wines = S.wines.filter((w) => w.bin !== op.bin);
+      save('wines', S.wines);
+    } else if (op.type === 'restore') {
+      if (!findWine(op.bin)) S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [] });
       save('wines', S.wines);
     } else {
       const w = findWine(op.bin);
@@ -834,6 +919,8 @@
     if (o.type === 'set') Object.assign(out, { type: 'set', value: o.value });
     else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value });
     else if (o.type === 'edit') { out.type = 'edit'; if (o.name != null) out.name = o.name; if (o.room != null) out.room = o.room; }
+    else if (o.type === 'remove') out.type = 'remove';
+    else if (o.type === 'restore') Object.assign(out, { type: 'restore', name: o.name });
     else out.delta = o.delta;
     return out;
   }
