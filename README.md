@@ -21,3 +21,8 @@ private Google Sheet. Without the tablet key the script answers nothing.
 - `index.html`, `app.css`, `app.js`: the app
 - `sw.js`, `manifest.webmanifest`, `icons/`: install and offline support
 - `fonts/`: Merriweather (SIL Open Font Licence), a stand-in for the restaurant's FF Tisa
+
+## google-script/Index.html
+
+The same screen packed into one file, served by the Google Apps Script itself (its web
+app link opens this version). Kept here so the script editor can load it.
