@@ -317,3 +317,15 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;display
 .bar-lead{margin:0;max-width:30em;font-size:22px;line-height:1.55;color:var(--muted)}
 .bar-back{height:60px;padding:0 28px}
 .bar-panel .framed{align-self:center}
+
+/* Menu: Wine and Bar tabs */
+.mtabs{display:flex;gap:6px;padding:0 24px;border-bottom:1px solid var(--rule);background:var(--panel)}
+.mtab{position:relative;flex:1;height:58px;border:0;background:transparent;font-size:21px;color:var(--muted)}
+.mtab[aria-selected=true]{color:var(--ink);font-weight:700}
+.mtab[aria-selected=true]::after{content:"";position:absolute;left:18%;right:18%;bottom:0;height:4px;border-radius:2px 2px 0 0;background:var(--brick)}
+.mtab:active{background:var(--keyDown)}
+.drawer-section{display:flex;flex-direction:column;padding-top:8px}
+.drawer-item.soon{opacity:.6;cursor:default}
+.drawer-item.soon:active{background:transparent}
+.di-soon{flex:none;font-size:14px;font-weight:700;color:var(--muted);border:1px solid var(--ghostEdge);border-radius:3px;padding:5px 9px;white-space:nowrap}
+.drawer-note{margin:14px 32px 0;font-size:17px;line-height:1.5;color:var(--muted)}

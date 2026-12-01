@@ -132,21 +132,45 @@
         <div class="jd-logo drawer-logo" role="img" aria-label="Joseph Decuis"></div>
         <button type="button" class="close" data-close="menuOverlay">Close</button>
       </div>
-      <button type="button" id="menuInv" class="drawer-item">
-        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5z"></path><path d="M3 7.5V16.5L12 21l9-4.5V7.5"></path><path d="M12 12v9"></path></svg>
-        <span class="di-text"><b>Inventory management</b><small>Add new wines, count bottles, set rooms</small></span>
-        <span id="menuInvLock" class="di-lock" hidden>PIN</span>
-      </button>
-      <button type="button" id="menuLow" class="drawer-item">
-        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4.5"></path><path d="M12 17v.01"></path></svg>
-        <span class="di-text"><b>Low inventory</b><small>Wines with 1 bottle or less</small></span>
-        <span id="menuLowCount" class="di-badge"></span>
-      </button>
-      <button type="button" id="menuSold" class="drawer-item">
-        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-        <span class="di-text"><b>Recently sold</b><small>Bottles pulled, newest first</small></span>
-        <span id="menuSoldCount" class="di-badge"></span>
-      </button>
+      <div class="mtabs" role="tablist" aria-label="Menu section">
+        <button type="button" role="tab" id="menuTabWine" class="mtab" aria-selected="true">Wine</button>
+        <button type="button" role="tab" id="menuTabBar" class="mtab" aria-selected="false">Bar</button>
+      </div>
+      <div id="menuWine" class="drawer-section" role="tabpanel" aria-labelledby="menuTabWine">
+        <button type="button" id="menuInv" class="drawer-item">
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5z"></path><path d="M3 7.5V16.5L12 21l9-4.5V7.5"></path><path d="M12 12v9"></path></svg>
+          <span class="di-text"><b>Inventory management</b><small>Add new wines, count bottles, set rooms</small></span>
+          <span id="menuInvLock" class="di-lock" hidden>PIN</span>
+        </button>
+        <button type="button" id="menuLow" class="drawer-item">
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4.5"></path><path d="M12 17v.01"></path></svg>
+          <span class="di-text"><b>Low inventory</b><small>Wines with 1 bottle or less</small></span>
+          <span id="menuLowCount" class="di-badge"></span>
+        </button>
+        <button type="button" id="menuSold" class="drawer-item">
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          <span class="di-text"><b>Recently sold</b><small>Bottles pulled, newest first</small></span>
+          <span id="menuSoldCount" class="di-badge"></span>
+        </button>
+      </div>
+      <div id="menuBar" class="drawer-section" role="tabpanel" aria-labelledby="menuTabBar" hidden>
+        <button type="button" class="drawer-item soon" disabled>
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5z"></path><path d="M3 7.5V16.5L12 21l9-4.5V7.5"></path><path d="M12 12v9"></path></svg>
+          <span class="di-text"><b>Inventory management</b><small>Add bar items, count stock</small></span>
+          <span class="di-soon">Coming soon</span>
+        </button>
+        <button type="button" class="drawer-item soon" disabled>
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4.5"></path><path d="M12 17v.01"></path></svg>
+          <span class="di-text"><b>Low inventory</b><small>Bar items running low</small></span>
+          <span class="di-soon">Coming soon</span>
+        </button>
+        <button type="button" class="drawer-item soon" disabled>
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          <span class="di-text"><b>Recently sold</b><small>Bar items used, newest first</small></span>
+          <span class="di-soon">Coming soon</span>
+        </button>
+        <p class="drawer-note">Bar stock will get its own tab in the Google Sheet, named Bar Inventory. These open once it is set up.</p>
+      </div>
       <div id="menuFoot" class="drawer-foot"></div>
     </nav>
   </div>

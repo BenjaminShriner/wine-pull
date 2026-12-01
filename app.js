@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '11 · Dec 1';
+  const APP_VERSION = '12 · Dec 1';
   const REFRESH_MS = 60000;
 
   // Made-up demo list in the same shape as the restaurant sheet: number, wine, earlier counts, current count.
@@ -467,6 +467,7 @@
     const today = soldEntries().filter((e) => e.verb === 'Pulled' && dayKey(e.at) === dayKey(Date.now())).length;
     $('menuSoldCount').textContent = today ? today + ' today' : '';
     $('menuInvLock').hidden = !S.settings.pinHash;
+    setMenuTab(S.tab);
     const foot = $('menuFoot'); foot.textContent = '';
     foot.append(el('b', '', String(t.bottles)), ' bottles of ', el('b', '', String(t.wines)), ' wines in stock', el('br'),
       (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + (connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : 'Demo wines, not your sheet'),
@@ -474,6 +475,14 @@
     openOverlay('menuOverlay');
   }
   $('menuBtn').addEventListener('click', openMenu);
+  function setMenuTab(tab) {
+    const bar = tab === 'bar';
+    $('menuTabWine').setAttribute('aria-selected', String(!bar));
+    $('menuTabBar').setAttribute('aria-selected', String(bar));
+    $('menuWine').hidden = bar; $('menuBar').hidden = !bar;
+  }
+  $('menuTabWine').addEventListener('click', () => setMenuTab('wine'));
+  $('menuTabBar').addEventListener('click', () => setMenuTab('bar'));
   $('menuLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openLow(); });
   $('menuSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openSold(); });
   $('menuInv').addEventListener('click', () => { closeOverlay('menuOverlay'); gateInv(); });
