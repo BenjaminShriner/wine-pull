@@ -1,5 +1,5 @@
 /* Keeps the app itself available when Wi-Fi drops. Counts still wait in the app's own queue. */
-const CACHE = 'jdwine-v9';
+const CACHE = 'jdwine-v10';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'fonts/merriweather-latin-400-normal.woff2', 'fonts/merriweather-latin-400-italic.woff2',
@@ -10,7 +10,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's 10-minute copy, so an update always gets the new files.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,7 +25,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    const fresh = fetch(e.request).then((res) => { if (res && res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => hit);
+    const fresh = fetch(e.request, { cache: 'no-cache' }).then((res) => { if (res && res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => hit);
     return hit || fresh;
   }));
 });
