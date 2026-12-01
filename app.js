@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '10 · Dec 1';
+  const APP_VERSION = '11 · Dec 1';
   const REFRESH_MS = 60000;
 
   // Made-up demo list in the same shape as the restaurant sheet: number, wine, earlier counts, current count.
@@ -68,8 +68,13 @@
   let frozenScale = false;
   function fit() {
     if (frozenScale) return;
-    const s = Math.min(window.innerWidth / 1340, window.innerHeight / 800);
+    // Scale the 1340 x 800 design to the screen, then stretch it to fill the rest of the
+    // screen exactly, so the red bar and backgrounds always run edge to edge.
+    const w = window.innerWidth; const h = window.innerHeight;
+    const s = Math.min(w / 1340, h / 800);
     stage.style.setProperty('--s', String(s));
+    stage.style.width = (w / s) + 'px';
+    stage.style.height = (h / s) + 'px';
   }
   window.addEventListener('resize', fit);
   fit();
@@ -1009,7 +1014,7 @@
     try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { /* not allowed here */ }
   }
   document.addEventListener('pointerdown', keepAwake, { once: true });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); applyTheme(); syncNow(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); applyTheme(); syncNow(); if (window.__checkUpdate) window.__checkUpdate(); } });
   window.addEventListener('online', () => syncNow());
   window.addEventListener('offline', () => { if (connected()) setSync('offline'); });
   setInterval(() => { if (connected() && !anyOverlay()) syncNow(); }, REFRESH_MS);
@@ -1023,6 +1028,7 @@
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) S.updateReady = true; });
       navigator.serviceWorker.register('sw.js').then((reg) => {
         const check = () => { if (navigator.onLine !== false) reg.update().catch(() => {}); };
+        window.__checkUpdate = check;
         setInterval(check, UPDATE_CHECK_MS);
         window.addEventListener('online', check);
       }).catch(() => {});
