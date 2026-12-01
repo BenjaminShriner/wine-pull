@@ -13,6 +13,8 @@
 
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
+  const UPDATE_CHECK_MS = 30 * 60 * 1000;
+  const APP_VERSION = '9 · Dec 1';
   const REFRESH_MS = 60000;
 
   // Made-up demo list in the same shape as the restaurant sheet: number, wine, earlier counts, current count.
@@ -34,6 +36,7 @@
     wines: load('wines', null),
     queue: load('queue', []),
     meta: load('meta', null),
+    tab: 'wine',
     recent: load('recent', []),
     demoLog: load('demoLog', []),
     problem: load('problem', ''),
@@ -178,14 +181,38 @@
     refreshPanels();
   }
 
+  // The red bar across the top, like the restaurant website's "Current news" bar.
+  const fmt = (n) => Number(n).toLocaleString('en-US');
   function renderTotals() {
-    const t = totals();
     const box = $('totals'); box.textContent = '';
-    const b = (n) => Object.assign(document.createElement('b'), { textContent: String(n) });
-    const sep = Object.assign(document.createElement('span'), { className: 'tsep', textContent: '·' });
-    box.append(b(t.bottles), t.bottles === 1 ? ' bottle' : ' bottles', sep, b(t.wines), t.wines === 1 ? ' wine' : ' wines');
+    const strong = (t) => Object.assign(document.createElement('strong'), { textContent: t });
+    if (S.tab === 'bar') {
+      $('newsLabel').textContent = 'BAR INVENTORY:';
+      box.append('coming soon, on its own tab in the Google Sheet');
+      $('newsLow').textContent = '';
+      return;
+    }
+    const t = totals();
+    $('newsLabel').textContent = 'CURRENT INVENTORY:';
+    box.append(strong(fmt(t.bottles)), t.bottles === 1 ? ' bottle of ' : ' bottles of ', strong(fmt(t.wines)), t.wines === 1 ? ' wine in stock' : ' wines in stock');
+    if (!connected()) box.append(' (demo)');
     box.title = t.bottles + ' bottles on hand across ' + t.wines + ' wines in stock';
+    $('newsLow').textContent = t.low ? fmt(t.low) + (t.low === 1 ? ' wine' : ' wines') + ' at 1 bottle or less \u203a' : '';
   }
+
+  /* ---------- Wine Inventory / Bar Inventory tabs ---------- */
+  function switchTab(tab) {
+    S.tab = tab === 'bar' ? 'bar' : 'wine';
+    $('tabWine').setAttribute('aria-selected', String(S.tab === 'wine'));
+    $('tabBar').setAttribute('aria-selected', String(S.tab === 'bar'));
+    $('wineWork').hidden = S.tab !== 'wine';
+    $('barWork').hidden = S.tab !== 'bar';
+    renderTotals();
+  }
+  $('tabWine').addEventListener('click', () => switchTab('wine'));
+  $('tabBar').addEventListener('click', () => switchTab('bar'));
+  $('barBack').addEventListener('click', () => switchTab('wine'));
+  $('newsLow').addEventListener('click', () => { if (S.tab === 'wine') openLow(); });
 
   function renderSync() {
     const btn = $('syncBtn');
@@ -297,6 +324,8 @@
     if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('invOverlay'); }
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.last = null; render(); }
+    if (S.tab !== 'wine' && idle > IDLE_CLEAR_MS) switchTab('wine');
+    if (S.updateReady && idle > IDLE_CLEAR_MS && !S.bin && S.tab === 'wine' && !anyOverlay()) { S.updateReady = false; location.reload(); }
   }, 5000);
 
   /* ---------- Overlays ---------- */
@@ -435,7 +464,8 @@
     $('menuInvLock').hidden = !S.settings.pinHash;
     const foot = $('menuFoot'); foot.textContent = '';
     foot.append(el('b', '', String(t.bottles)), ' bottles of ', el('b', '', String(t.wines)), ' wines in stock', el('br'),
-      (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + (connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : 'Demo wines, not your sheet'));
+      (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + (connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : 'Demo wines, not your sheet'),
+      el('br'), 'App version ' + APP_VERSION);
     openOverlay('menuOverlay');
   }
   $('menuBtn').addEventListener('click', openMenu);
@@ -984,8 +1014,19 @@
   window.addEventListener('offline', () => { if (connected()) setSync('offline'); });
   setInterval(() => { if (connected() && !anyOverlay()) syncNow(); }, REFRESH_MS);
 
+  // Updates: the installed app looks for a new version every 30 minutes. When one has been
+  // downloaded, it reloads itself the next time it sits idle on the main screen. Waiting
+  // changes are kept on the tablet, so nothing is lost.
   if (!IN_SHEETS && !window.__PREVIEW__ && 'serviceWorker' in navigator) {
-    try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* not available in previews */ }
+    try {
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) S.updateReady = true; });
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        const check = () => { if (navigator.onLine !== false) reg.update().catch(() => {}); };
+        setInterval(check, UPDATE_CHECK_MS);
+        window.addEventListener('online', check);
+      }).catch(() => {});
+    } catch (e) { /* not available in previews */ }
   }
 
   /* ---------- Start ---------- */

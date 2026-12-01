@@ -1,10 +1,11 @@
 /* Keeps the app itself available when Wi-Fi drops. Counts still wait in the app's own queue. */
-const CACHE = 'jdwine-v7';
+const CACHE = 'jdwine-v9';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'fonts/merriweather-latin-400-normal.woff2', 'fonts/merriweather-latin-400-italic.woff2',
   'fonts/merriweather-latin-700-normal.woff2', 'fonts/merriweather-latin-700-italic.woff2',
   'fonts/merriweather-latin-900-normal.woff2',
+  'fonts/merriweather-latin-300-normal.woff2', 'fonts/merriweather-latin-300-italic.woff2',
   'icons/icon-192.png', 'icons/icon-512.png'
 ];
 

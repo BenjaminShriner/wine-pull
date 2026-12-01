@@ -13,26 +13,33 @@
 <body>
 <div id="stage">
 
+  <div class="newsbar">
+    <span class="news-text"><b id="newsLabel">CURRENT INVENTORY:</b> <span id="totals" aria-live="polite"></span></span>
+    <button type="button" id="newsLow" class="news-low"></button>
+  </div>
   <header class="top">
-    <button type="button" id="menuBtn" class="menu-btn" aria-label="Menu" aria-haspopup="dialog">
-      <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6.5h16"></path><path d="M4 12h16"></path><path d="M4 17.5h16"></path></svg>
-    </button>
-    <div class="brand">
-      <span class="wordmark">Joseph Decuis</span>
-      <span class="divider"></span>
-      <span class="appname">Wine pull</span>
+    <div class="top-side">
+      <button type="button" id="menuBtn" class="menu-btn" aria-label="Menu" aria-haspopup="dialog">
+        <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6.5h16"></path><path d="M4 12h16"></path><path d="M4 17.5h16"></path></svg>
+      </button>
     </div>
-    <div id="totals" class="totals" aria-live="polite"></div>
-    <button type="button" id="syncBtn" class="sync" aria-label="Sync status and settings">
-      <span id="syncIcon" class="sync-icon" aria-hidden="true"></span>
-      <span id="syncText">Starting…</span>
-    </button>
-    <button type="button" id="gearBtn" class="gear" aria-label="Manager settings">
-      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
-    </button>
+    <div class="jd-logo" role="img" aria-label="Joseph Decuis"></div>
+    <div class="top-side top-right">
+      <button type="button" id="syncBtn" class="sync" aria-label="Sync status and settings">
+        <span id="syncIcon" class="sync-icon" aria-hidden="true"></span>
+        <span id="syncText">Starting…</span>
+      </button>
+      <button type="button" id="gearBtn" class="gear" aria-label="Manager settings">
+        <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+      </button>
+    </div>
   </header>
+  <nav class="tabs" role="tablist" aria-label="Inventory">
+    <button type="button" role="tab" id="tabWine" class="tab" aria-selected="true">Wine Inventory</button>
+    <button type="button" role="tab" id="tabBar" class="tab" aria-selected="false">Bar Inventory</button>
+  </nav>
 
-  <main class="work">
+  <main id="wineWork" class="work">
     <section class="left" aria-label="Bottle number">
       <div class="binbox">
         <span class="label">Bottle number</span>
@@ -96,7 +103,7 @@
       </div>
 
       <div id="viewEmpty" class="view message">
-        <h1>Type a bottle number</h1>
+        <div class="framed"><h1>Type a bottle number</h1></div>
         <p>It is on the wine list and on each rack label. The wine shows here as soon as the number matches.</p>
       </div>
 
@@ -108,11 +115,21 @@
     </section>
   </main>
 
+  <main id="barWork" class="work bar-work" hidden>
+    <section class="panel bar-panel">
+      <div class="framed">
+        <h1>Bar Inventory</h1>
+      </div>
+      <p class="bar-lead">Coming soon. Bar stock will get its own tab in the Google Sheet, named <b>Bar Inventory</b>, and work here the same way as the wine list.</p>
+      <button type="button" id="barBack" class="ghost bar-back">Back to Wine Inventory</button>
+    </section>
+  </main>
+
   <!-- Menu -->
   <div id="menuOverlay" class="overlay overlay-left" hidden>
     <nav class="drawer" aria-label="Menu">
       <div class="drawer-head">
-        <span class="wordmark">Joseph Decuis</span>
+        <div class="jd-logo drawer-logo" role="img" aria-label="Joseph Decuis"></div>
         <button type="button" class="close" data-close="menuOverlay">Close</button>
       </div>
       <button type="button" id="menuInv" class="drawer-item">
