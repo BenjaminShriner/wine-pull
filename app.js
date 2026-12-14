@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '12 · Dec 1';
+  const APP_VERSION = '13 · Dec 14';
   const REFRESH_MS = 60000;
 
   // Made-up demo list in the same shape as the restaurant sheet: number, wine, earlier counts, current count.
@@ -29,6 +29,13 @@
     { bin: '106', name: 'Demo Sauvignon Blanc 2023', onHand: 9, par: '', history: H(6, 9) }
   ];
 
+  // Made-up bar items for the demo, counted in tenths of a bottle.
+  const DEMO_BAR = [
+    ['Demo Aperol', 1.5], ['Demo Bourbon', 3.2], ['Demo Campari', 0.4], ['Demo Dry Gin', 2], ['Demo Mezcal', 0],
+    ['Demo Rye Whiskey', 1.1], ['Demo Silver Tequila', 4.6], ['Demo Sweet Vermouth', 0.8], ['Demo Triple Sec', 2.3], ['Demo Vodka', 5.7]
+  ];
+  const demoBar = () => ({ live: true, demo: true, low: 0.5, items: DEMO_BAR.map(([name, count]) => ({ name, count, type: '' })), recent: [] });
+
   const DEFAULTS = { key: '', scriptUrl: '', linked: false, theme: 'auto', device: 'Bar tablet', pinHash: '' };
 
   const S = {
@@ -40,6 +47,12 @@
     recent: load('recent', []),
     demoLog: load('demoLog', []),
     problem: load('problem', ''),
+    bar: load('bar', null),
+    barDemoLog: load('barDemoLog', []),
+    barSel: '',
+    barLast: null,
+    barQ: '',
+    barLock: 0,
     bin: '',
     last: null,
     sync: { state: 'demo', text: '' },
@@ -61,7 +74,11 @@
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
   })();
   if (!Array.isArray(S.wines)) S.wines = connected() ? [] : DEMO_WINES.map((w) => Object.assign({}, w));
-  if (!connected() && load('demoVer', 0) !== 4) { S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines); save('demoVer', 4); }
+  if (!S.bar || typeof S.bar !== 'object') S.bar = connected() ? { live: false } : demoBar();
+  if (!connected() && load('demoVer', 0) !== 5) {
+    S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines);
+    S.bar = demoBar(); save('bar', S.bar); save('demoVer', 5);
+  }
 
   /* ---------- Scale the 1340×800 stage to the screen ---------- */
   const stage = $('stage');
@@ -103,6 +120,7 @@
   // Waiting new wines and name or room changes show at once, before the sheet has them.
   function overlayPending() {
     for (const op of S.queue) {
+      if (op.list === 'bar') continue;
       if (op.type === 'add' && !findWine(op.bin)) {
         S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: 0, par: '', history: [], pending: true });
       } else if (op.type === 'edit') {
@@ -183,6 +201,7 @@
 
     renderTotals();
     renderSync();
+    renderBar();
     refreshPanels();
   }
 
@@ -193,8 +212,13 @@
     const strong = (t) => Object.assign(document.createElement('strong'), { textContent: t });
     if (S.tab === 'bar') {
       $('newsLabel').textContent = 'BAR INVENTORY:';
-      box.append('coming soon, on its own tab in the Google Sheet');
       $('newsLow').textContent = '';
+      if (!barLive()) { box.append('the count is under way'); return; }
+      if (S.bar.error) { box.append('the Bar Inventory tab could not be read'); return; }
+      const b = barTotals();
+      box.append(strong(bfmt(b.bottles)), ' bottles of ', strong(fmt(b.inStock)), b.inStock === 1 ? ' item in stock' : ' items in stock');
+      if (!connected()) box.append(' (demo)');
+      $('newsLow').textContent = b.low ? fmt(b.low) + (b.low === 1 ? ' item' : ' items') + ' under half a bottle \u203a' : '';
       return;
     }
     const t = totals();
@@ -208,16 +232,18 @@
   /* ---------- Wine Inventory / Bar Inventory tabs ---------- */
   function switchTab(tab) {
     S.tab = tab === 'bar' ? 'bar' : 'wine';
+    save('tab', S.tab);
     $('tabWine').setAttribute('aria-selected', String(S.tab === 'wine'));
     $('tabBar').setAttribute('aria-selected', String(S.tab === 'bar'));
     $('wineWork').hidden = S.tab !== 'wine';
     $('barWork').hidden = S.tab !== 'bar';
     renderTotals();
+    renderBar();
   }
   $('tabWine').addEventListener('click', () => switchTab('wine'));
   $('tabBar').addEventListener('click', () => switchTab('bar'));
   $('barBack').addEventListener('click', () => switchTab('wine'));
-  $('newsLow').addEventListener('click', () => { if (S.tab === 'wine') openLow(); });
+  $('newsLow').addEventListener('click', () => { if (S.tab === 'wine') openLow(); else if (barLive()) openBarLow(); });
 
   function renderSync() {
     const btn = $('syncBtn');
@@ -254,7 +280,8 @@
   function statusLine() {
     const n = S.queue.length;
     if (!connected()) return 'Demo mode. Sample wines only; nothing is sent to the sheet.';
-    const base = 'Connected to ' + ((S.meta && S.meta.name) || 'the sheet') + ' · ' + S.wines.length + ' wines' + (S.meta ? sheetNotes(S.meta) : '');
+    const base = 'Connected to ' + ((S.meta && S.meta.name) || 'the sheet') + ' · ' + S.wines.length + ' wines' + (S.meta ? sheetNotes(S.meta) : '') +
+      ' · Bar: ' + (!barLive() ? 'not switched on yet' : S.bar.error ? S.bar.error : barTotals().all + ' items' + (S.bar.dupes && S.bar.dupes.length ? ' (name used twice, first row wins: ' + S.bar.dupes.slice(0, 5).join(', ') + ')' : ''));
     const wait = n ? ' · ' + n + ' change' + (n === 1 ? '' : 's') + ' waiting' : '';
     const prob = S.sync.state === 'error' ? ' · Last problem: ' + S.sync.text : '';
     return base + wait + prob + (S.sync.at ? ' · Last saved ' + S.sync.at : '');
@@ -325,16 +352,24 @@
     const idle = Date.now() - S.lastTouch;
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
-    ['menuOverlay', 'lowOverlay', 'soldOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
+    ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
     if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('invOverlay'); }
+    if (!$('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('barPadOverlay'); closeOverlay('barInvOverlay'); }
+    if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.last = null; render(); }
-    if (S.tab !== 'wine' && idle > IDLE_CLEAR_MS) switchTab('wine');
-    if (S.updateReady && idle > IDLE_CLEAR_MS && !S.bin && S.tab === 'wine' && !anyOverlay()) { S.updateReady = false; location.reload(); }
+    if ((S.barSel || S.barLast || S.barQ) && idle > IDLE_CLEAR_MS) {
+      S.barSel = ''; S.barLast = null; S.barQ = ''; $('barSearch').value = '';
+      if (document.activeElement === $('barSearch')) $('barSearch').blur();
+      $('barList').scrollTop = 0; render();
+    }
+    if (S.tab !== 'wine' && !barLive() && idle > IDLE_CLEAR_MS) switchTab('wine');
+    if (S.updateReady && idle > IDLE_CLEAR_MS && !S.bin && !S.barSel && !anyOverlay()) { S.updateReady = false; location.reload(); }
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay'];
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay',
+    'barLowOverlay', 'barSoldOverlay', 'barInvOverlay', 'barPadOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
   function closeOverlay(id) {
@@ -449,6 +484,9 @@
     if (!$('lowOverlay').hidden) renderLow();
     if (!$('soldOverlay').hidden) renderSold();
     if (!$('invOverlay').hidden) { renderInvList(); refreshInvForm(); }
+    if (!$('barLowOverlay').hidden) renderBarLow();
+    if (!$('barSoldOverlay').hidden) renderBarSold();
+    if (!$('barInvOverlay').hidden) { renderBiList(); refreshBiForm(); }
   }
   // After a save reaches the sheet: update the open wine's label, and its count if nobody is changing it.
   function refreshInvForm() {
@@ -468,10 +506,6 @@
     $('menuSoldCount').textContent = today ? today + ' today' : '';
     $('menuInvLock').hidden = !S.settings.pinHash;
     setMenuTab(S.tab);
-    const foot = $('menuFoot'); foot.textContent = '';
-    foot.append(el('b', '', String(t.bottles)), ' bottles of ', el('b', '', String(t.wines)), ' wines in stock', el('br'),
-      (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + (connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : 'Demo wines, not your sheet'),
-      el('br'), 'App version ' + APP_VERSION);
     openOverlay('menuOverlay');
   }
   $('menuBtn').addEventListener('click', openMenu);
@@ -480,12 +514,35 @@
     $('menuTabWine').setAttribute('aria-selected', String(!bar));
     $('menuTabBar').setAttribute('aria-selected', String(bar));
     $('menuWine').hidden = bar; $('menuBar').hidden = !bar;
+    const live = barLive() && !S.bar.error;
+    $('menuBarLive').hidden = !live; $('menuBarSoon').hidden = live;
+    if (barLive() && S.bar.error) $('menuBarNote').textContent = 'The Bar Inventory tab could not be read: ' + S.bar.error;
+    const foot = $('menuFoot'); foot.textContent = '';
+    const from = connected() ? 'Counts from ' + ((S.meta && S.meta.name) || 'the sheet') : bar ? 'Demo bar items, not your sheet' : 'Demo wines, not your sheet';
+    if (bar && live) {
+      const b = barTotals();
+      $('menuBarLowCount').textContent = b.low ? String(b.low) : '';
+      $('menuBarLowCount').classList.toggle('hot', b.low > 0);
+      const today = barEntries().filter((e) => e.verb === 'Bottle finished' && dayKey(e.at) === dayKey(Date.now())).length;
+      $('menuBarSoldCount').textContent = today ? today + ' today' : '';
+      $('menuBarInvLock').hidden = !S.settings.pinHash;
+      foot.append(el('b', '', bfmt(b.bottles)), ' bottles of ', el('b', '', String(b.inStock)), ' bar items in stock', el('br'),
+        (b.out ? b.out + (b.out === 1 ? ' item is out · ' : ' items are out · ') : '') + from);
+    } else {
+      const t = totals();
+      foot.append(el('b', '', String(t.bottles)), ' bottles of ', el('b', '', String(t.wines)), ' wines in stock', el('br'),
+        (t.out ? t.out + (t.out === 1 ? ' wine is out · ' : ' wines are out · ') : '') + from);
+    }
+    foot.append(el('br'), 'App version ' + APP_VERSION);
   }
   $('menuTabWine').addEventListener('click', () => setMenuTab('wine'));
   $('menuTabBar').addEventListener('click', () => setMenuTab('bar'));
   $('menuLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openLow(); });
   $('menuSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openSold(); });
   $('menuInv').addEventListener('click', () => { closeOverlay('menuOverlay'); gateInv(); });
+  $('menuBarInv').addEventListener('click', () => { closeOverlay('menuOverlay'); if (S.settings.pinHash) openPin('unlock', openBarInv, 'manage bar inventory'); else openBarInv(); });
+  $('menuBarLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openBarLow(); });
+  $('menuBarSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openBarSold(); });
   $('missingAdd').addEventListener('click', () => gateInv({ add: S.bin }));
   function gateInv(then) {
     const go = () => openInventory(then);
@@ -522,7 +579,7 @@
     const ev = (connected() ? S.recent : S.demoLog).filter((e) => e && e.at > 0).map((e) => Object.assign({}, e, { pending: false }));
     if (connected()) {
       for (const op of S.queue) {
-        if (op.type && op.type !== 'delta') continue;
+        if (op.list === 'bar' || (op.type && op.type !== 'delta')) continue;
         ev.push({ at: op.at, bin: op.bin, name: op.name || ((findWine(op.bin) || {}).name) || '', delta: op.delta, verb: op.verb, device: S.settings.device, pending: true });
       }
     }
@@ -821,6 +878,492 @@
     showForm(); renderInvList();
   });
 
+  /* ---------- Bar Inventory ---------- */
+  // Bar stock is counted in tenths of a bottle (1.5 = one full bottle and one half full).
+  // The tab stays "coming soon" until the sheet's script switches it on (barGoLive).
+  const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+  const clampB = (n) => Math.min(9999, Math.max(0, r1(n)));
+  const bfmt = (n) => r1(n).toFixed(1);
+  const bkey = (t) => String(t == null ? '' : t).toLowerCase().replace(/\s+/g, ' ').trim();
+  // Bottle finished: the open bottle comes off (2.3 to 2.0); with no open bottle, a whole one (2.0 to 1.0).
+  const finishTo = (c) => { const t = Math.round(c * 10); return (t % 10 ? t - (t % 10) : Math.max(0, t - 10)) / 10; };
+  function barLive() { return !!(S.bar && S.bar.live); }
+  const barLow = () => Number(S.bar && S.bar.low) || 0.5;
+  const barKind = (c) => c <= 0 ? 'out' : c < barLow() ? 'low' : 'ok';
+
+  // The bar list as this tablet sees it: the sheet's list with this tablet's waiting changes applied.
+  function barView() {
+    const list = ((S.bar && S.bar.items) || []).map((i) => Object.assign({}, i, { count: clampB(i.count) }));
+    if (!connected()) return list;
+    const find = (n) => list.find((i) => bkey(i.name) === bkey(n));
+    for (const op of S.queue) {
+      if (op.list !== 'bar') continue;
+      if (op.type === 'add') { if (!find(op.name)) list.push({ name: op.name, count: clampB(op.value), type: '', pending: true }); continue; }
+      const it = find(op.item);
+      if (!it) continue;
+      it.pending = true;
+      if (op.type === 'rename') { const other = find(op.to); if (!other || other === it) it.name = op.to; }
+      else if (op.type === 'remove') list.splice(list.indexOf(it), 1);
+      else if (op.type === 'finish') it.count = finishTo(it.count);
+      else if (op.type === 'set') it.count = clampB(op.value);
+      else it.count = clampB(it.count + (Number(op.delta) || 0));
+    }
+    return list;
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+  const findBar = (name, list) => (list || barView()).find((i) => bkey(i.name) === bkey(name)) || null;
+  function barTotals() {
+    const t = { bottles: 0, inStock: 0, out: 0, low: 0, all: 0 };
+    for (const i of barView()) { t.all++; t.bottles += i.count; if (i.count > 0) t.inStock++; else t.out++; if (i.count < barLow()) t.low++; }
+    t.bottles = r1(t.bottles);
+    return t;
+  }
+  function barBadge(c) {
+    const k = barKind(c);
+    return el('span', 'badge ' + (k === 'out' ? 'out' : k === 'low' ? 'last' : 'ok'), k === 'out' ? 'Out' : bfmt(c));
+  }
+  function barRow(it, sub) {
+    const b = el('button', 'result'); b.type = 'button'; b.setAttribute('role', 'listitem');
+    const nm = el('span', 'rname', it.name);
+    const small = [it.type, it.pending ? 'waiting to save' : '', sub || ''].filter(Boolean).join(' · ');
+    if (small) nm.append(el('small', '', small));
+    b.append(nm, barBadge(it.count));
+    return b;
+  }
+
+  // One bar change. Connected: it waits in the queue and goes to the sheet; demo: changes the demo list.
+  // op.change and op.after are what this tablet expects, for the screen and the lists.
+  function barApply(op) {
+    if (connected()) {
+      S.queue.push(Object.assign({ id: uid(), list: 'bar', at: Date.now() }, op));
+      save('queue', S.queue);
+      scheduleSync(op.verb === 'Down 0.1' || op.verb === 'Up 0.1' ? 1200 : 250); // quick 0.1 taps go together
+      return;
+    }
+    const items = S.bar.items;
+    const it = op.type === 'add' ? null : items.find((i) => bkey(i.name) === bkey(op.item));
+    if (op.type === 'add') { if (!items.some((i) => bkey(i.name) === bkey(op.name))) items.push({ name: op.name, count: clampB(op.value), type: '' }); }
+    else if (!it) return;
+    else if (op.type === 'rename') it.name = op.to;
+    else if (op.type === 'remove') items.splice(items.indexOf(it), 1);
+    else if (op.type === 'finish') it.count = finishTo(it.count);
+    else if (op.type === 'set') it.count = clampB(op.value);
+    else it.count = clampB(it.count + op.delta);
+    save('bar', S.bar);
+    S.barDemoLog.push({ at: Date.now(), item: op.type === 'add' ? op.name : op.type === 'rename' ? op.to : op.item, delta: op.change || 0, after: op.after, verb: op.verb, device: S.settings.device });
+    S.barDemoLog = S.barDemoLog.slice(-200); save('barDemoLog', S.barDemoLog);
+  }
+
+  /* The Bar tab */
+  function renderBar() {
+    const live = barLive() && !S.bar.error;
+    $('barSoon').hidden = live;
+    $('barLeft').hidden = !live;
+    $('barPanel').hidden = !live;
+    if (!live) {
+      $('barSoonText').textContent = barLive()
+        ? 'The Bar Inventory tab could not be read: ' + S.bar.error + ' Wine pulls still work.'
+        : 'The bar count is under way. This tab opens once the count is finished and switched on.';
+      return;
+    }
+    const list = barView().sort(byName);
+    renderBarList(list);
+    const it = S.barSel ? findBar(S.barSel, list) : null;
+    if (S.barSel && !it) S.barSel = '';
+    $('barEmpty').hidden = !!it;
+    $('barFound').hidden = !it;
+    if (it) {
+      const c = it.count; const k = barKind(c);
+      $('barTypeChip').textContent = it.type || ''; $('barTypeChip').hidden = !it.type;
+      $('barWait').hidden = !it.pending;
+      $('barName').textContent = it.name;
+      $('barCount').textContent = bfmt(c);
+      $('barCount').className = 'count tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
+      $('barUnit').textContent = c === 1 ? 'bottle' : 'bottles';
+      $('barStrip').className = 'strip tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
+      $('barStripText').textContent = k === 'out' ? 'Out. If there is still a bottle, tap Type a count and tell a manager.'
+        : k === 'low' ? 'Under half a bottle left. Flag it for reorder.' : 'In stock';
+      const to = (n) => bfmt(c) + ' → ' + bfmt(n);
+      $('barFinish').disabled = c <= 0; $('barFinishTo').textContent = c > 0 ? to(finishTo(c)) : 'Nothing to finish';
+      $('barTenth').disabled = c <= 0; $('barTenthTo').textContent = c > 0 ? to(clampB(c - 0.1)) : '';
+      $('barWhole').disabled = c <= 0; $('barWholeTo').textContent = c > 0 ? to(clampB(c - 1)) : '';
+    }
+    const l = S.barLast;
+    $('barLastBox').hidden = !l;
+    if (l) $('barLastText').textContent = l.verb + ' · ' + l.item + ' · ' + bfmt(l.from) + ' → ' + bfmt(l.to) + ' · ' + l.time;
+  }
+
+  function renderBarList(list) {
+    const box = $('barList'); const keep = box.scrollTop;
+    const terms = S.barQ.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = list.filter((i) => terms.every((t) => (i.name + ' ' + (i.type || '')).toLowerCase().includes(t)));
+    $('barSearchClear').hidden = !S.barQ;
+    box.textContent = '';
+    const letters = $('barLetters'); letters.textContent = '';
+    if (!shown.length) {
+      box.append(el('div', 'noresult', list.length ? 'No bar item matches that. Try fewer letters.' : 'No bar items on the sheet yet.'));
+      return;
+    }
+    const firstOf = {};
+    for (const it of shown) {
+      const r = barRow(it);
+      if (bkey(it.name) === bkey(S.barSel)) r.classList.add('sel');
+      r.addEventListener('click', () => pickBar(it.name));
+      const ch = /[a-z]/i.test(it.name[0]) ? it.name[0].toUpperCase() : '#';
+      if (!(ch in firstOf)) firstOf[ch] = r;
+      box.append(r);
+    }
+    box.scrollTop = keep;
+    const keys = Object.keys(firstOf);
+    letters.hidden = keys.length < 2;
+    for (const ch of keys) {
+      const b = el('button', '', ch); b.type = 'button'; b.setAttribute('aria-label', 'Jump to ' + ch);
+      b.addEventListener('click', () => { touch(); box.scrollTop = firstOf[ch].offsetTop - box.offsetTop; });
+      letters.append(b);
+    }
+  }
+
+  function pickBar(name) {
+    touch();
+    if (bkey(name) !== bkey(S.barSel)) S.barLast = null;
+    S.barSel = name;
+    if (document.activeElement === $('barSearch')) $('barSearch').blur();
+    renderBar();
+  }
+  $('barSearch').addEventListener('input', (e) => { touch(); S.barQ = e.target.value; $('barList').scrollTop = 0; renderBar(); });
+  $('barSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+  $('barSearchClear').addEventListener('click', () => { touch(); S.barQ = ''; $('barSearch').value = ''; renderBar(); });
+
+  function barAct(kind) {
+    touch();
+    const it = findBar(S.barSel);
+    if (!it) return;
+    const c = it.count;
+    if (kind === 'finish' || kind === 'whole') {
+      if (Date.now() < S.barLock) return; // stops an accidental double tap
+      S.barLock = Date.now() + 700;
+    }
+    const ops = {
+      finish: { type: 'finish', verb: 'Bottle finished', after: finishTo(c) },
+      whole: { type: 'step', delta: -1, verb: 'Took 1 bottle', after: clampB(c - 1) },
+      tenth: { type: 'step', delta: -0.1, verb: 'Down 0.1', after: clampB(c - 0.1) },
+      plus: { type: 'step', delta: 0.1, verb: 'Up 0.1', after: clampB(c + 0.1) }
+    };
+    const op = ops[kind];
+    if (op.after === c) return;
+    op.item = it.name; op.change = r1(op.after - c);
+    barApply(op);
+    S.barLast = { item: it.name, verb: op.verb, change: op.change, from: c, to: op.after, time: timeNow(), set: false };
+    render();
+  }
+  $('barFinish').addEventListener('click', () => barAct('finish'));
+  $('barWhole').addEventListener('click', () => barAct('whole'));
+  $('barTenth').addEventListener('click', () => barAct('tenth'));
+  $('barPlus').addEventListener('click', () => barAct('plus'));
+  $('barPadBtn').addEventListener('click', () => {
+    const it = findBar(S.barSel);
+    if (!it) return;
+    openBarPad(it.count, it.name, (v) => {
+      const now = findBar(it.name);
+      if (!now || v === now.count) return;
+      barApply({ type: 'set', item: now.name, value: v, verb: 'Count set', change: r1(v - now.count), after: v });
+      S.barLast = { item: now.name, verb: 'Count set', change: r1(v - now.count), from: now.count, to: v, time: timeNow(), set: true };
+      render();
+    });
+  });
+  $('barUndo').addEventListener('click', () => {
+    touch();
+    const l = S.barLast;
+    if (!l) return;
+    const it = findBar(l.item);
+    if (it) {
+      if (l.set) barApply({ type: 'set', item: it.name, value: l.from, verb: 'Undo', change: r1(l.from - it.count), after: l.from });
+      else barApply({ type: 'step', item: it.name, delta: -l.change, verb: 'Undo', change: -l.change, after: clampB(it.count - l.change) });
+    }
+    S.barLast = null;
+    render();
+  });
+  function showBarOnMain(name, from) {
+    S.barSel = name; S.barLast = null;
+    closeOverlay(from);
+    switchTab('bar');
+    render();
+    const row = [...$('barList').children].find((r) => r.classList.contains('sel'));
+    if (row) $('barList').scrollTop = row.offsetTop - $('barList').offsetTop - 120;
+  }
+
+  /* Number pad for a bar count, in tenths */
+  let bpBuf = '0'; let bpFresh = true; let bpWas = 0; let bpDone = null;
+  function openBarPad(value, sub, done) {
+    touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    bpBuf = bfmt(value); bpFresh = true; bpWas = value; bpDone = done;
+    $('bpSub').textContent = sub || '';
+    drawBp(); openOverlay('barPadOverlay');
+  }
+  function drawBp() {
+    $('bpValue').textContent = bpBuf;
+    $('bpValue').classList.toggle('fresh', bpFresh);
+    const n = clampB(parseFloat(bpBuf));
+    $('bpSet').textContent = 'Set to ' + bfmt(n) + (n === 1 ? ' bottle' : ' bottles');
+    $('bpHint').textContent = (bpFresh ? 'Type the count, like 1.5. ' : '') + 'It was ' + bfmt(bpWas) + '.';
+  }
+  $('bpKeys').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-b]');
+    if (!b) return;
+    touch();
+    const k = b.dataset.b;
+    if (k === 'back') bpBuf = bpFresh ? '0' : (bpBuf.slice(0, -1) || '0');
+    else if (k === '.') { if (bpFresh) bpBuf = '0.'; else if (!bpBuf.includes('.')) bpBuf += '.'; }
+    else if (bpFresh || bpBuf === '0') bpBuf = k;
+    else if (bpBuf.includes('.')) { if (bpBuf.split('.')[1].length < 1) bpBuf += k; }
+    else if (bpBuf.length < 4) bpBuf += k;
+    bpFresh = false;
+    drawBp();
+  });
+  $('bpSet').addEventListener('click', () => {
+    touch();
+    const v = clampB(parseFloat(bpBuf));
+    closeOverlay('barPadOverlay');
+    if (bpDone) bpDone(v);
+  });
+
+  /* Bar: low inventory (under half a bottle) */
+  let blFilter = 'all';
+  function openBarLow() { blFilter = 'all'; renderBarLow(); openOverlay('barLowOverlay'); $('blList').scrollTop = 0; }
+  function renderBarLow() {
+    const low = barView().filter((i) => i.count < barLow());
+    const out = low.filter((i) => i.count <= 0).length;
+    const types = [...new Set(low.map((i) => i.type).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const opts = [['all', 'All ' + low.length], ['under', 'Under half ' + (low.length - out)], ['out', 'Out ' + out]].concat(types.map((t) => ['type:' + t, t]));
+    if (!opts.some(([k]) => k === blFilter)) blFilter = 'all';
+    chips($('blFilters'), opts, blFilter, (k) => { blFilter = k; renderBarLow(); });
+    $('blSub').textContent = low.length
+      ? low.length + (low.length === 1 ? ' item is' : ' items are') + ' under half a bottle. Tap one to open it.' + (connected() ? '' : ' (demo)')
+      : 'Every bar item has half a bottle or more.';
+    const list = low.filter((i) => blFilter === 'under' ? i.count > 0 : blFilter === 'out' ? i.count <= 0 : blFilter.startsWith('type:') ? i.type === blFilter.slice(5) : true)
+      .sort((a, b) => (a.count - b.count) || byName(a, b));
+    const box = $('blList'); box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', low.length ? 'None in this group.' : 'Nothing is low right now.')); return; }
+    for (const it of list) { const r = barRow(it); r.addEventListener('click', () => showBarOnMain(it.name, 'barLowOverlay')); box.append(r); }
+  }
+
+  /* Bar: recently used, from the sheet's Bar Log plus this tablet's waiting changes. Undone changes are left out. */
+  const STAFF_VERBS = ['Bottle finished', 'Took 1 bottle', 'Down 0.1', 'Up 0.1'];
+  function barEntries() {
+    const src = connected() ? ((S.bar && S.bar.recent) || []) : S.barDemoLog;
+    const ev = src.filter((e) => e && e.at > 0).map((e) => Object.assign({}, e, { pending: false }));
+    if (connected()) {
+      for (const op of S.queue) {
+        if (op.list !== 'bar') continue;
+        ev.push({ at: op.at, item: op.type === 'add' ? op.name : op.type === 'rename' ? op.to : op.item, delta: op.change || 0, after: op.after, verb: op.verb, device: S.settings.device, pending: true });
+      }
+    }
+    ev.sort((a, b) => a.at - b.at);
+    const out = [];
+    for (const e of ev) {
+      if (e.verb === 'Undo') {
+        for (let i = out.length - 1; i >= 0; i--) if (bkey(out[i].item) === bkey(e.item) && Math.abs(out[i].delta + e.delta) < 0.05) { out.splice(i, 1); break; }
+        continue;
+      }
+      out.push(e);
+    }
+    return out.reverse();
+  }
+  function openBarSold() { renderBarSold(); openOverlay('barSoldOverlay'); $('bsList').scrollTop = 0; }
+  function renderBarSold() {
+    const list = barEntries();
+    const tk = dayKey(Date.now()); const weekAgo = Date.now() - 7 * 864e5;
+    const used = (f) => r1(-list.filter((e) => STAFF_VERBS.includes(e.verb) && f(e)).reduce((n, e) => n + (Number(e.delta) || 0), 0));
+    const stats = [
+      [String(list.filter((e) => e.verb === 'Bottle finished' && dayKey(e.at) === tk).length), 'bottles finished today'],
+      [bfmt(Math.max(0, used((e) => dayKey(e.at) === tk))), 'bottles used today'],
+      [bfmt(Math.max(0, used((e) => e.at >= weekAgo))), 'used in the last 7 days'],
+      [String(list.filter((e) => e.verb === 'Count set' && dayKey(e.at) === tk).length), 'counts set today']
+    ];
+    const sb = $('bsStats'); sb.textContent = '';
+    for (const [n, label] of stats) { const d = el('div', 'stat'); d.append(el('b', '', n), el('span', '', label)); sb.append(d); }
+    $('bsSub').textContent = connected() ? 'From the sheet\'s Bar Log, newest first. Undone changes are left out.' : 'Demo: changes made on this tablet, newest first.';
+    const box = $('bsList'); box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', 'Nothing used yet. Changes show here as soon as they are made.')); return; }
+    let day = '';
+    const view = barView();
+    for (const e of list) {
+      const k = dayKey(e.at);
+      if (k !== day) { day = k; box.append(el('div', 'day', dayLabel(e.at))); }
+      const it = findBar(e.item, view);
+      const r = el('button', 'result'); r.type = 'button'; r.setAttribute('role', 'listitem');
+      const nm = el('span', 'rname', e.item);
+      nm.append(el('small', '', [e.verb, e.device].filter(Boolean).join(' · ')));
+      const d = Number(e.delta) || 0;
+      const change = d ? (d > 0 ? '+' : '−') + bfmt(Math.abs(d)) : '';
+      r.append(el('span', 'rtime', clock(e.at)), nm, el('span', 'rcount', [change, e.after != null && e.after !== '' ? 'now ' + bfmt(e.after) : ''].filter(Boolean).join(' · ')));
+      if (e.pending) r.append(el('span', 'tag wait', 'Waiting to save'));
+      if (it) r.addEventListener('click', () => showBarOnMain(it.name, 'barSoldOverlay'));
+      box.append(r);
+    }
+  }
+
+  /* Bar: inventory management. Add items, set counts, rename, remove (the row is deleted). */
+  const BI = { filter: 'all', q: '', sel: '', mode: 'none', count: 0, base: 0, msg: '', bad: false, removed: null };
+  const BI_EMPTY_TEXT = $('biEmpty').querySelector('p').textContent;
+  function openBarInv() {
+    BI.filter = 'all'; BI.q = ''; $('biSearch').value = '';
+    BI.mode = 'none'; BI.sel = ''; BI.msg = ''; BI.removed = null; showBiRemoved();
+    $('biEmpty').querySelector('p').textContent = BI_EMPTY_TEXT;
+    openOverlay('barInvOverlay');
+    showBiForm(); renderBiList();
+    if (S.problem) { biNotice(S.problem, true); clearProblem(); }
+    $('biItems').scrollTop = 0;
+  }
+  function renderBiList() {
+    const t = barTotals();
+    $('biSub').textContent = t.all + ' items · ' + bfmt(t.bottles) + ' bottles on hand · ' + t.out + ' out' + (connected() ? '' : ' · Demo') +
+      (S.settings.pinHash ? '' : ' · Tip: set a manager PIN so only managers open this');
+    const opts = [['all', 'All'], ['in', 'In stock'], ['low', 'Under half'], ['out', 'Out']];
+    chips($('biFilters'), opts, BI.filter, (k) => { BI.filter = k; renderBiList(); });
+    const terms = BI.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = barView().filter((i) => {
+      if (BI.filter === 'in' && i.count <= 0) return false;
+      if (BI.filter === 'low' && !(i.count > 0 && i.count < barLow())) return false;
+      if (BI.filter === 'out' && i.count > 0) return false;
+      return terms.every((x) => (i.name + ' ' + (i.type || '')).toLowerCase().includes(x));
+    }).sort(byName);
+    const box = $('biItems'); const keep = box.scrollTop; box.textContent = '';
+    if (!list.length) { box.append(el('div', 'noresult', barView().length ? 'No bar item matches.' : 'No bar items yet. Tap Add an item.')); return; }
+    for (const it of list) {
+      const r = barRow(it);
+      if (BI.mode === 'edit' && bkey(BI.sel) === bkey(it.name)) r.classList.add('sel');
+      r.addEventListener('click', () => selectBi(it.name));
+      box.append(r);
+    }
+    box.scrollTop = keep;
+  }
+  function setBiMsg(t, bad) { const m = $('biMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); }
+  function biNotice(t, bad) {
+    if ($('barInvOverlay').hidden) return;
+    if (BI.mode === 'edit' && !findBar(BI.sel)) { BI.mode = 'none'; BI.sel = ''; showBiForm(); }
+    if (!$('biForm').hidden) setBiMsg(t, bad); else $('biEmpty').querySelector('p').textContent = t;
+  }
+  function showBiForm() {
+    const adding = BI.mode === 'add';
+    const it = BI.mode === 'edit' ? findBar(BI.sel) : null;
+    if (BI.mode === 'edit' && !it) BI.mode = 'none';
+    $('biEmpty').hidden = BI.mode !== 'none';
+    $('biForm').hidden = BI.mode === 'none';
+    if (BI.mode === 'none') return;
+    $('biKicker').textContent = adding ? 'New bar item' : 'Bar item' + (it.type ? ' · ' + it.type : '') + (it.pending ? ' · waiting to save' : '');
+    $('biHeading').textContent = adding ? 'Add a bar item' : it.name;
+    $('biName').value = adding ? '' : it.name;
+    BI.base = adding ? 0 : it.count;
+    BI.count = adding ? 1 : BI.base;
+    $('biSave').textContent = adding ? 'Add item' : 'Save changes';
+    $('biShow').hidden = adding; $('biRemove').hidden = adding;
+    $('biConfirm').hidden = true; $('biActions').hidden = false;
+    drawBiCount();
+    setBiMsg(BI.msg, BI.bad); BI.msg = ''; BI.bad = false;
+  }
+  function refreshBiForm() {
+    if (BI.mode !== 'edit') return;
+    const it = findBar(BI.sel);
+    if (!it) return;
+    $('biKicker').textContent = 'Bar item' + (it.type ? ' · ' + it.type : '') + (it.pending ? ' · waiting to save' : '');
+    if (BI.count === BI.base && it.count !== BI.base) { BI.base = it.count; BI.count = it.count; drawBiCount(); }
+  }
+  function drawBiCount() {
+    $('biCount').textContent = bfmt(BI.count);
+    const changed = BI.mode === 'edit' && BI.count !== BI.base;
+    $('biCount').classList.toggle('changed', changed);
+    $('biCountNote').textContent = BI.mode === 'add' ? 'Bottles going on the shelf now, in tenths: 1.5 is one full and one half full.'
+      : changed ? 'Was ' + bfmt(BI.base) + '. Saving makes the Count ' + bfmt(BI.count) + '.'
+      : 'For after a count or a delivery. Finished bottles and pours stay on the bar screen.';
+  }
+  function selectBi(name) { touch(); BI.mode = 'edit'; BI.sel = name; BI.removed = null; showBiRemoved(); showBiForm(); renderBiList(); }
+  $('biAddBtn').addEventListener('click', () => {
+    touch(); BI.mode = 'add'; BI.sel = ''; BI.removed = null; showBiRemoved(); showBiForm(); renderBiList();
+    setTimeout(() => $('biName').focus(), 60);
+  });
+  $('biCancel').addEventListener('click', () => { BI.mode = 'none'; BI.sel = ''; showBiForm(); renderBiList(); });
+  $('biShow').addEventListener('click', () => { if (BI.sel) showBarOnMain(BI.sel, 'barInvOverlay'); });
+  $('biSearch').addEventListener('input', (e) => { touch(); BI.q = e.target.value; renderBiList(); });
+  $('biStepper').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-bstep]');
+    if (!b) return;
+    touch();
+    BI.count = clampB(BI.count + Number(b.dataset.bstep));
+    drawBiCount();
+  });
+  const biPad = () => openBarPad(BI.count, BI.mode === 'add' ? 'New bar item' : BI.sel, (v) => { BI.count = v; drawBiCount(); });
+  $('biCount').addEventListener('click', biPad);
+  $('biCountPad').addEventListener('click', biPad);
+  function showBiRemoved() {
+    const r = BI.removed;
+    $('biRemoved').hidden = !r;
+    if (r) $('biRemovedText').textContent = 'Removed ' + r.name + '. ' + savedWhere();
+  }
+  $('biRemove').addEventListener('click', () => {
+    touch();
+    const it = findBar(BI.sel);
+    if (!it) return;
+    $('biConfirmText').textContent = 'Remove ' + it.name + ' from the bar list? Its row is deleted from the Bar Inventory tab.' +
+      (it.count > 0 ? ' The count still shows ' + bfmt(it.count) + (it.count === 1 ? ' bottle.' : ' bottles.') : '');
+    $('biActions').hidden = true; $('biConfirm').hidden = false; setBiMsg('');
+  });
+  $('biRemoveNo').addEventListener('click', () => { touch(); $('biConfirm').hidden = true; $('biActions').hidden = false; });
+  $('biRemoveYes').addEventListener('click', () => {
+    touch();
+    const it = findBar(BI.sel);
+    if (!it) return;
+    BI.removed = { name: it.name, count: it.count };
+    barApply({ type: 'remove', item: it.name, verb: 'Removed', change: 0, after: it.count });
+    if (bkey(S.barSel) === bkey(it.name)) { S.barSel = ''; S.barLast = null; }
+    BI.mode = 'none'; BI.sel = '';
+    showBiForm(); renderBiList(); showBiRemoved(); render();
+  });
+  $('biUndoRemove').addEventListener('click', () => {
+    touch();
+    const r = BI.removed;
+    if (!r) return;
+    if (findBar(r.name)) { $('biRemovedText').textContent = r.name + ' is on the list again already.'; return; }
+    barApply({ type: 'add', name: r.name, value: r.count, verb: 'Added', change: r.count, after: r.count });
+    BI.removed = null; showBiRemoved();
+    BI.mode = 'edit'; BI.sel = r.name; BI.msg = 'Brought back ' + r.name + '. ' + savedWhere();
+    showBiForm(); renderBiList(); render();
+  });
+  $('biForm').addEventListener('submit', (e) => {
+    e.preventDefault(); touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const name = $('biName').value.replace(/\s+/g, ' ').trim();
+    if (BI.mode === 'add') {
+      if (!name) { setBiMsg('Type the item\'s name.', true); return; }
+      const other = findBar(name);
+      if (other) { setBiMsg(other.name + ' is already on the bar list.', true); return; }
+      barApply({ type: 'add', name, value: BI.count, verb: 'Added', change: BI.count, after: BI.count });
+      BI.mode = 'edit'; BI.sel = name; BI.msg = 'Added ' + name + '. ' + savedWhere();
+      showBiForm(); renderBiList(); render();
+      return;
+    }
+    const it = findBar(BI.sel);
+    if (!it) return;
+    if (!name) { setBiMsg('The item needs a name.', true); return; }
+    const renamed = name !== it.name;
+    if (renamed) {
+      const other = findBar(name);
+      if (other && other !== it && bkey(other.name) !== bkey(it.name)) { setBiMsg(other.name + ' is already on the bar list.', true); return; }
+    }
+    const countChanged = BI.count !== it.count;
+    if (!renamed && !countChanged) { setBiMsg('Nothing changed.', false); return; }
+    if (renamed) {
+      barApply({ type: 'rename', item: it.name, to: name, verb: 'Renamed', change: 0, after: it.count });
+      if (bkey(S.barSel) === bkey(it.name)) S.barSel = name;
+      if (S.barLast && bkey(S.barLast.item) === bkey(it.name)) S.barLast.item = name;
+      BI.sel = name;
+    }
+    if (countChanged) barApply({ type: 'set', item: name, value: BI.count, verb: 'Count set', change: r1(BI.count - it.count), after: BI.count });
+    BI.msg = 'Saved. ' + savedWhere();
+    showBiForm(); renderBiList(); render();
+  });
+
   /* ---------- Manager PIN ---------- */
   async function hash(s) {
     try {
@@ -907,7 +1450,8 @@
     S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines);
     S.meta = null; save('meta', null);
     S.recent = []; save('recent', S.recent);
-    S.bin = ''; S.last = null;
+    S.bar = demoBar(); save('bar', S.bar);
+    S.bin = ''; S.last = null; S.barSel = ''; S.barLast = null;
     setSync('demo'); render(); openSettings();
   });
 
@@ -920,12 +1464,14 @@
       const res = await server('list');
       S.settings.linked = true; save('settings', S.settings);
       S.wines = res.wines; S.meta = metaFrom(res); S.queue = []; S.recent = res.recent || [];
-      save('wines', S.wines); save('meta', S.meta); save('queue', S.queue); save('recent', S.recent);
-      S.bin = ''; S.last = null;
+      S.bar = res.bar || { live: false };
+      save('wines', S.wines); save('meta', S.meta); save('queue', S.queue); save('recent', S.recent); save('bar', S.bar);
+      S.bin = ''; S.last = null; S.barSel = ''; S.barLast = null;
       setSync('ok'); render();
       $('fileText').textContent = 'Connected to ' + S.meta.name;
       $('demoBtn').hidden = false;
-      $('settingsStatus').textContent = 'Connected. Found ' + res.wines.length + ' wines on "' + res.sheet + '"; the tablet changes column ' + res.column + ' (Current Inventory) only.' + sheetNotes(S.meta);
+      $('settingsStatus').textContent = 'Connected. Found ' + res.wines.length + ' wines on "' + res.sheet + '"; the tablet changes column ' + res.column + ' (Current Inventory) only.' + sheetNotes(S.meta) +
+        (barLive() ? (S.bar.error ? ' Bar: ' + S.bar.error : ' Bar: ' + S.bar.items.length + ' items on "' + S.bar.sheet + '", column ' + S.bar.column + '.') : ' The Bar tab is not switched on yet.');
     } catch (e) {
       S.settings.linked = false; save('settings', S.settings);
       $('settingsStatus').textContent = 'Could not connect: ' + explain(e);
@@ -959,6 +1505,11 @@
   const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false });
   // What goes to the script for each waiting change.
   function wireOp(o) {
+    if (o.list === 'bar') {
+      const b = { id: o.id, list: 'bar', type: o.type, verb: o.verb, at: o.at, device: S.settings.device };
+      ['item', 'name', 'to', 'delta', 'value'].forEach((k) => { if (o[k] != null) b[k] = o[k]; });
+      return b;
+    }
     const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };
     if (o.type === 'set') Object.assign(out, { type: 'set', value: o.value });
     else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value });
@@ -989,10 +1540,14 @@
       S.queue = S.queue.filter((o) => !applied.includes(o.id) && !lostIds.includes(o.id) && !rejIds.includes(o.id));
       S.wines = res.wines || S.wines; S.meta = metaFrom(res);
       if (Array.isArray(res.recent)) S.recent = res.recent;
+      if (res.bar) S.bar = res.bar;
       overlayPending();
-      save('queue', S.queue); save('wines', S.wines); save('meta', S.meta); save('recent', S.recent);
+      save('queue', S.queue); save('wines', S.wines); save('meta', S.meta); save('recent', S.recent); save('bar', S.bar);
       // A change the sheet refused stays on screen until a manager sees it (settings or inventory management).
-      const refused = rejected.map((r) => r.why).concat(lost.length ? ['Bottle ' + [...new Set(lost.map((o) => o.bin))].join(', ') + ' is no longer in the sheet.'] : []);
+      const lostWine = lost.filter((o) => o.list !== 'bar'); const lostBar = lost.filter((o) => o.list === 'bar');
+      const refused = rejected.map((r) => r.why)
+        .concat(lostWine.length ? ['Bottle ' + [...new Set(lostWine.map((o) => o.bin))].join(', ') + ' is no longer in the sheet.'] : [])
+        .concat(lostBar.length ? [[...new Set(lostBar.map((o) => o.item))].join(', ') + ' is no longer on the Bar Inventory tab.'] : []);
       if (refused.length) { S.problem = 'Not saved: ' + refused.join(' '); save('problem', S.problem); invNotice(S.problem, true); }
       setSync('ok');
       render();
@@ -1046,10 +1601,11 @@
 
   /* ---------- Start ---------- */
   applyTheme();
+  if (load('tab', 'wine') === 'bar' && barLive()) switchTab('bar');
   render();
   if (connected()) syncNow(); else setSync('demo');
   if (setupFromLink) gate();
 
   // Small hook for automated tests only.
-  window.__wine = { S, syncNow, connected };
+  window.__wine = { S, syncNow, connected, barView };
 })();
