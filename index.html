@@ -289,7 +289,7 @@
         <div class="inv-edit">
           <div id="invEmpty" class="view message inv-empty">
             <h1>Pick a wine</h1>
-            <p>Tap a wine on the left to change its count, name or room, or tap Add a wine for a new bottle number.</p>
+            <p>Tap a wine on the left to change its count, name, room or note, or tap Add a wine for a new bottle number.</p>
             <div id="invRemoved" class="inv-removed" hidden>
               <span id="invRemovedText"></span>
               <button type="button" id="invUndoRemove" class="undo">Undo</button>
@@ -297,15 +297,22 @@
           </div>
           <form id="invForm" class="inv-form" autocomplete="off" hidden>
             <div class="inv-title"><span id="invKicker" class="kicker"></span><h3 id="invHeading"></h3></div>
-            <div id="invNumRow" class="field">
-              <label for="invNum">Bottle number</label>
-              <input id="invNum" type="text" inputmode="numeric" maxlength="5" spellcheck="false">
-              <span id="invNumMsg" class="hint"></span>
+            <div class="num-wine">
+              <div id="invNumRow" class="field">
+                <label for="invNum">Bottle number</label>
+                <input id="invNum" type="text" inputmode="numeric" maxlength="5" spellcheck="false">
+              </div>
+              <div class="field"><label for="invName">Wine</label><input id="invName" type="text" maxlength="120" spellcheck="false" autocapitalize="words"></div>
             </div>
-            <div class="field"><label for="invName">Wine</label><input id="invName" type="text" maxlength="120" spellcheck="false" autocapitalize="words"></div>
+            <span id="invNumMsg" class="hint num-msg"></span>
             <div class="field">
               <label for="invRoom">Room</label>
               <div class="room-row"><input id="invRoom" type="text" maxlength="60" spellcheck="false" autocapitalize="words"><div id="invRooms" class="room-chips"></div></div>
+            </div>
+            <div class="field">
+              <label for="invNote">Notes</label>
+              <textarea id="invNote" rows="2" maxlength="500" autocapitalize="sentences" placeholder="Anything to know about this wine. Saved in the sheet's Notes column."></textarea>
+              <span id="invNoteHint" class="hint" hidden></span>
             </div>
             <div class="field">
               <label id="invCountLabel">Bottles on hand</label>
@@ -320,12 +327,17 @@
               </div>
               <span id="invCountNote" class="hint"></span>
             </div>
-            <div id="invActions" class="row inv-actions">
-              <button type="submit" id="invSave" class="solid">Save</button>
-              <button type="button" id="invCancel" class="ghost">Cancel</button>
-              <button type="button" id="invShow" class="ghost">Show on main screen</button>
-              <button type="button" id="invAddYear" class="ghost">Add another year</button>
-              <button type="button" id="invRemove" class="ghost danger inv-remove">Remove from list</button>
+            <div id="invActions" class="inv-actions">
+              <div class="row">
+                <button type="submit" id="invSave" class="solid">Save</button>
+                <button type="button" id="invCancel" class="ghost">Cancel</button>
+                <p id="invMsg" class="inv-msg" role="status"></p>
+              </div>
+              <div id="invMore" class="row">
+                <button type="button" id="invShow" class="ghost">Show on main screen</button>
+                <button type="button" id="invAddYear" class="ghost">Add another year</button>
+                <button type="button" id="invRemove" class="ghost danger inv-remove">Remove from list</button>
+              </div>
             </div>
             <div id="invConfirm" class="inv-confirm" hidden>
               <p id="invConfirmText"></p>
@@ -334,7 +346,6 @@
                 <button type="button" id="invRemoveNo" class="ghost">Keep it</button>
               </div>
             </div>
-            <p id="invMsg" class="inv-msg" role="status"></p>
           </form>
         </div>
       </div>
@@ -499,7 +510,7 @@
       <div class="about-body">
         <dl id="aboutFacts" class="facts"></dl>
         <div class="about-text">
-          <div id="aboutNotesWrap" hidden><h3>Tasting notes</h3><p id="aboutNotes"></p></div>
+          <div id="aboutNotesWrap" hidden><h3>Notes</h3><p id="aboutNotes" class="note-text"></p></div>
           <div id="aboutPairsWrap" hidden><h3>Pairs with</h3><p id="aboutPairs"></p></div>
           <div id="aboutHistWrap" hidden><h3>Earlier counts</h3><dl id="aboutHist" class="facts hist"></dl></div>
           <p id="aboutNone" class="muted" hidden>Nothing else is recorded for this wine in the sheet.</p>
