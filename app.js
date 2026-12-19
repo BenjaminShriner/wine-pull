@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '13 · Dec 14';
+  const APP_VERSION = '14 · Dec 19';
   const REFRESH_MS = 60000;
 
   // Made-up demo list in the same shape as the restaurant sheet: number, wine, earlier counts, current count.
@@ -26,8 +26,12 @@
     { bin: '103', name: 'Demo Pinot Noir 2020', onHand: 2, par: '', history: H(3, 2) },
     { bin: '104', name: 'Demo Bordeaux Blend 2016', onHand: 1, par: '', history: H(2, 1) },
     { bin: '105', name: 'Demo Barolo 2015', onHand: 0, par: '', history: H(1, 0) },
-    { bin: '106', name: 'Demo Sauvignon Blanc 2023', onHand: 9, par: '', history: H(6, 9) }
+    { bin: '106', name: 'Demo Sauvignon Blanc 2023', onHand: 9, par: '', history: H(6, 9) },
+    { bin: '107', vin: '2019', name: 'Demo Rioja Reserva 2019', onHand: 2, par: '', history: H(3, 2) },
+    { bin: '107', vin: '2021', name: 'Demo Rioja Reserva 2021', onHand: 6, par: '', history: H(0, 6) }
   ];
+
+  const demoWines = () => DEMO_WINES.map((w) => Object.assign({ vin: vintageOf(w.name) }, w));
 
   // Made-up bar items for the demo, counted in tenths of a bottle.
   const DEMO_BAR = [
@@ -54,6 +58,7 @@
     barQ: '',
     barLock: 0,
     bin: '',
+    vin: null,
     last: null,
     sync: { state: 'demo', text: '' },
     lastTouch: Date.now(),
@@ -73,11 +78,11 @@
     if (EXEC_RE.test(url) && !S.settings.linked) { S.settings.scriptUrl = url; save('settings', S.settings); setupFromLink = true; }
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
   })();
-  if (!Array.isArray(S.wines)) S.wines = connected() ? [] : DEMO_WINES.map((w) => Object.assign({}, w));
+  if (!Array.isArray(S.wines)) S.wines = connected() ? [] : demoWines();
   if (!S.bar || typeof S.bar !== 'object') S.bar = connected() ? { live: false } : demoBar();
-  if (!connected() && load('demoVer', 0) !== 5) {
-    S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines);
-    S.bar = demoBar(); save('bar', S.bar); save('demoVer', 5);
+  if (!connected() && load('demoVer', 0) !== 6) {
+    S.wines = demoWines(); save('wines', S.wines);
+    S.bar = demoBar(); save('bar', S.bar); save('demoVer', 6);
   }
 
   /* ---------- Scale the 1340×800 stage to the screen ---------- */
@@ -106,12 +111,30 @@
   }
 
   /* ---------- Wine lookups ---------- */
+  // Each row of the sheet is one wine: a bottle number and a year (vin, '' for no year).
+  // One number can have a row for each year; the year comes from the name ('22, 2019).
+  const vinOf = (w) => (w && w.vin) || '';
+  const rowKey = (w) => w.bin + '|' + vinOf(w);
+  const yearLabel = (vin) => vin || 'No year';
+  function vintageOf(name) {
+    const t = String(name == null ? '' : name);
+    let best = null; let m;
+    const four = /(^|[^0-9])((?:19|20)[0-9]{2})(?![0-9])/g;
+    while ((m = four.exec(t))) best = { at: m.index + m[1].length, y: m[2] };
+    const two = /['\u2018\u2019`]([0-9]{2})(?![0-9])/g;
+    const soon = new Date().getFullYear() % 100 + 1;
+    while ((m = two.exec(t))) if (!best || m.index > best.at) { const yy = Number(m[1]); best = { at: m.index, y: String(yy <= soon ? 2000 + yy : 1900 + yy) }; }
+    return best ? best.y : '';
+  }
+  // A waiting change names its number and year. Changes saved before version 14 have no year:
+  // they belong to the number's first row, as the sheet's script treats them.
+  const sameRow = (op, w) => op.bin === w.bin && (op.vin != null ? op.vin === vinOf(w) : rowsFor(op.bin)[0] === w);
   // The count shown = the sheet's count with this tablet's waiting changes applied in order.
   function countOf(w) {
     let v = Number(w.onHand) || 0;
     if (!connected()) return v;
     for (const op of S.queue) {
-      if (op.bin !== w.bin) continue;
+      if (op.list === 'bar' || !sameRow(op, w)) continue;
       if (op.type === 'set' || op.type === 'add') v = Number(op.value) || 0;
       else if (!op.type || op.type === 'delta') v += Number(op.delta) || 0;
     }
@@ -121,17 +144,17 @@
   function overlayPending() {
     for (const op of S.queue) {
       if (op.list === 'bar') continue;
-      if (op.type === 'add' && !findWine(op.bin)) {
-        S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: 0, par: '', history: [], pending: true });
+      if (op.type === 'add' && !findWine(op.bin, op.vin)) {
+        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', onHand: 0, par: '', history: [], pending: true });
       } else if (op.type === 'edit') {
-        const w = findWine(op.bin);
+        const w = S.wines.find((x) => sameRow(op, x));
         if (!w) continue;
-        if (op.name != null) w.name = op.name;
+        if (op.name != null) { w.name = op.name; if (op.newVin != null) w.vin = op.newVin; }
         if (op.room != null) w.room = op.room;
       } else if (op.type === 'remove') {
-        S.wines = S.wines.filter((w) => w.bin !== op.bin);
-      } else if (op.type === 'restore' && !findWine(op.bin)) {
-        S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [], pending: true });
+        S.wines = S.wines.filter((w) => !sameRow(op, w));
+      } else if (op.type === 'restore' && !findWine(op.bin, op.vin)) {
+        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [], pending: true });
       }
     }
   }
@@ -145,20 +168,55 @@
     }
     return t;
   }
-  const findWine = (bin) => S.wines.find((w) => w.bin === bin) || null;
+  function rowsFor(bin) { return S.wines.filter((w) => w.bin === bin); }
+  // The row for a number and year; with no year given, the number's first row.
+  const findWine = (bin, vin) => { const rows = rowsFor(bin); return (vin == null ? rows[0] : rows.find((w) => vinOf(w) === vin)) || null; };
+  const findKey = (k) => S.wines.find((w) => rowKey(w) === k) || null;
+  // The wine on the main screen. With several years of one number: the year staff tapped, or the
+  // only year with bottles. Otherwise none, until staff tap the year on the label.
+  function current() {
+    const rows = rowsFor(S.bin);
+    if (rows.length < 2) return { rows, w: rows[0] || null };
+    if (S.vin != null) { const w = rows.find((r) => vinOf(r) === S.vin); if (w) return { rows, w }; }
+    const stocked = rows.filter((r) => countOf(r) > 0);
+    return { rows, w: stocked.length === 1 ? stocked[0] : null, stocked: stocked.length };
+  }
+  const byYear = (a, b) => (Number(vinOf(b)) || 0) - (Number(vinOf(a)) || 0);
   const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const metaLine = (w) => [w.grape, w.region || w.country, w.vintage].filter(Boolean).join(' · ');
 
   /* ---------- Render ---------- */
   function render() {
-    const w = S.bin ? findWine(S.bin) : null;
+    const cur = S.bin ? current() : { rows: [], w: null };
+    const w = cur.w;
+    const many = cur.rows.length > 1;
+    const pickYear = many && !w;
     $('binValue').textContent = S.bin;
     $('binValue').hidden = !S.bin;
     $('binPlaceholder').hidden = !!S.bin;
     $('viewEmpty').hidden = !!S.bin;
-    $('viewMissing').hidden = !(S.bin && !w);
-    $('viewFound').hidden = !w;
-    if (S.bin && !w) {
+    $('viewMissing').hidden = !(S.bin && !cur.rows.length);
+    $('viewFound').hidden = !cur.rows.length;
+    renderYears(cur);
+    if (pickYear) {
+      const rooms = [...new Set(cur.rows.map((r) => r.room).filter(Boolean))];
+      $('binChip').textContent = 'Bottle ' + S.bin;
+      $('roomChip').textContent = rooms.length === 1 ? rooms[0] : ''; $('roomChip').hidden = rooms.length !== 1;
+      $('aboutBtn').hidden = true;
+      $('wineName').textContent = 'Pick the year';
+      $('wineMeta').textContent = 'Bottle ' + S.bin + ' has ' + cur.rows.length + ' years. Tap the year on the label.';
+      $('wineMeta').hidden = false;
+      $('count').textContent = '';
+      $('leftLabel').textContent = ''; $('parLabel').textContent = '';
+      $('strip').className = 'strip tone-low';
+      $('stripText').textContent = cur.stocked ? cur.stocked + ' years are in stock. Tap the year on the label before you pull.'
+        : 'No year shows any bottles. Tap the year on the label to pull it anyway.';
+      $('pullBtn').textContent = 'Pick the year first';
+      $('pullBtn').classList.remove('anyway');
+    }
+    $('pullBtn').disabled = pickYear; $('returnBtn').disabled = pickYear;
+    $('removeYearBtn').hidden = !(many && w);
+    if (S.bin && !cur.rows.length) {
       $('missingTitle').textContent = connected() ? 'No wine with bottle number ' + S.bin : 'Bottle ' + S.bin + ' is not in the demo';
       $('missingText').textContent = connected()
         ? 'Check the number, or ask a manager to add it to the sheet.'
@@ -171,7 +229,8 @@
       const hasPar = w.par !== '' && w.par != null && !isNaN(par);
       const kind = c <= 0 ? 'out' : c === 1 ? 'last' : (hasPar && c <= par) ? 'low' : 'ok';
       const tone = kind === 'out' ? 'last' : kind;
-      $('binChip').textContent = 'Bottle ' + w.bin;
+      $('aboutBtn').hidden = false;
+      $('binChip').textContent = 'Bottle ' + w.bin + (many ? ' · ' + yearLabel(vinOf(w)) : '');
       $('roomChip').textContent = w.room || '';
       $('roomChip').hidden = !w.room;
       $('wineName').textContent = w.name;
@@ -196,13 +255,31 @@
 
     const last = S.last;
     $('lastBox').hidden = !last;
-    if (last) $('lastText').textContent = last.verb + ' 1 · Bottle ' + last.bin + ' · ' + last.time;
-    $('missingAdd').hidden = !(S.bin && !w);
+    if (last) $('lastText').textContent = last.kind === 'remove' ? 'Removed ' + yearLabel(last.vin) + ' · Bottle ' + last.bin + ' · ' + last.time
+      : last.verb + ' 1 · Bottle ' + last.bin + (rowsFor(last.bin).length > 1 ? ' (' + yearLabel(last.vin) + ')' : '') + ' · ' + last.time;
+    $('missingAdd').hidden = !(S.bin && !cur.rows.length);
 
     renderTotals();
     renderSync();
     renderBar();
     refreshPanels();
+  }
+
+  // Year buttons under the name, when one bottle number has more than one year.
+  function renderYears(cur) {
+    const box = $('vinRow'); box.textContent = '';
+    const many = cur.rows.length > 1;
+    box.hidden = !many;
+    if (!many) return;
+    box.classList.toggle('need', !cur.w);
+    for (const r of cur.rows.slice().sort(byYear)) {
+      const c = countOf(r);
+      const b = el('button', 'vin'); b.type = 'button';
+      b.setAttribute('aria-pressed', String(cur.w === r));
+      b.append(el('b', '', yearLabel(vinOf(r))), el('small', '', c <= 0 ? 'out' : c === 1 ? 'last bottle' : c + ' left'));
+      b.addEventListener('click', () => { touch(); if (S.vin !== vinOf(r)) S.last = null; S.vin = vinOf(r); render(); });
+      box.append(b);
+    }
   }
 
   // The red bar across the top, like the restaurant website's "Current news" bar.
@@ -274,7 +351,7 @@
   function sheetNotes(meta) {
     let out = '';
     if (meta.retired) out += ' · ' + meta.retired + ' marked OLD are skipped';
-    if (meta.dupes && meta.dupes.length) out += ' · Number used twice, first row wins: ' + meta.dupes.slice(0, 5).join(', ');
+    if (meta.dupes && meta.dupes.length) out += ' · Same number and year twice, first row wins: ' + meta.dupes.slice(0, 5).join(', ');
     return out;
   }
   function statusLine() {
@@ -296,21 +373,21 @@
     if (k === 'clear') S.bin = '';
     else if (k === 'back') S.bin = S.bin.slice(0, -1);
     else if (S.bin.length < 5) S.bin += k;
+    S.vin = null;
     render();
   });
 
   /* ---------- Pull / Return / Undo ---------- */
-  function act(bin, delta, verb) {
-    const w = findWine(bin);
+  function act(w, delta, verb) {
     if (!w) return;
     if (connected()) {
-      S.queue.push({ id: uid(), bin: w.bin, name: w.name, delta, verb, at: Date.now() });
+      S.queue.push({ id: uid(), bin: w.bin, vin: vinOf(w), name: w.name, delta, verb, at: Date.now() });
       save('queue', S.queue);
       scheduleSync(250);
     } else {
       w.onHand = (Number(w.onHand) || 0) + delta;
       save('wines', S.wines);
-      S.demoLog.push({ at: Date.now(), bin: w.bin, name: w.name, delta, verb, device: S.settings.device });
+      S.demoLog.push({ at: Date.now(), bin: w.bin, vin: vinOf(w), name: w.name, delta, verb, device: S.settings.device });
       S.demoLog = S.demoLog.slice(-200); save('demoLog', S.demoLog);
     }
   }
@@ -319,19 +396,21 @@
     touch();
     if (Date.now() < S.pullLockUntil) return; // stops an accidental double tap
     S.pullLockUntil = Date.now() + 700;
-    const w = findWine(S.bin);
+    const w = current().w;
     if (!w) return;
-    act(w.bin, -1, 'Pulled');
-    S.last = { bin: w.bin, delta: -1, verb: 'Pulled', time: timeNow() };
+    act(w, -1, 'Pulled');
+    S.vin = vinOf(w); // stays on this year, even when another year is the only one left
+    S.last = { bin: w.bin, vin: vinOf(w), delta: -1, verb: 'Pulled', time: timeNow() };
     render();
   });
 
   $('returnBtn').addEventListener('click', () => {
     touch();
-    const w = findWine(S.bin);
+    const w = current().w;
     if (!w) return;
-    act(w.bin, 1, 'Returned');
-    S.last = { bin: w.bin, delta: 1, verb: 'Returned', time: timeNow() };
+    act(w, 1, 'Returned');
+    S.vin = vinOf(w);
+    S.last = { bin: w.bin, vin: vinOf(w), delta: 1, verb: 'Returned', time: timeNow() };
     render();
   });
 
@@ -339,7 +418,12 @@
     touch();
     const l = S.last;
     if (!l) return;
-    act(l.bin, -l.delta, l.delta < 0 ? 'Undo pull' : 'Undo return');
+    if (l.kind === 'remove') {
+      // Bring the removed year back, unless that year is on the list again already.
+      if (!findWine(l.bin, l.vin)) { queueOrApply(Object.assign({ type: 'restore', verb: 'Brought back' }, l.snap)); S.vin = l.vin; }
+      S.last = null; render(); return;
+    }
+    act(findWine(l.bin, l.vin == null ? null : l.vin), -l.delta, l.delta < 0 ? 'Undo pull' : 'Undo return');
     S.last = null;
     render();
   });
@@ -352,12 +436,12 @@
     const idle = Date.now() - S.lastTouch;
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
-    ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
+    ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay', 'yearOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
     if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('invOverlay'); }
     if (!$('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('barPadOverlay'); closeOverlay('barInvOverlay'); }
     if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
-    if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.last = null; render(); }
+    if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.vin = null; S.last = null; render(); }
     if ((S.barSel || S.barLast || S.barQ) && idle > IDLE_CLEAR_MS) {
       S.barSel = ''; S.barLast = null; S.barQ = ''; $('barSearch').value = '';
       if (document.activeElement === $('barSearch')) $('barSearch').blur();
@@ -368,7 +452,7 @@
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay',
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay', 'yearOverlay',
     'barLowOverlay', 'barSoldOverlay', 'barInvOverlay', 'barPadOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
@@ -411,17 +495,17 @@
       const sm = document.createElement('small'); sm.textContent = [metaLine(w), w.room].filter(Boolean).join(' · '); name.append(sm);
       const cnt = document.createElement('span'); cnt.className = 'rcount'; cnt.textContent = countOf(w) + ' left';
       b.append(bin, name, cnt);
-      b.addEventListener('click', () => { S.bin = w.bin; S.last = null; closeOverlay('searchOverlay'); render(); });
+      b.addEventListener('click', () => { S.bin = w.bin; S.vin = vinOf(w); S.last = null; closeOverlay('searchOverlay'); render(); });
       box.append(b);
     }
   }
 
   /* About this wine */
   function openAbout() {
-    const w = findWine(S.bin);
+    const w = current().w;
     if (!w) return;
     touch();
-    $('aboutKicker').textContent = 'Bottle ' + w.bin + (w.room ? ' · ' + w.room : '');
+    $('aboutKicker').textContent = 'Bottle ' + w.bin + (rowsFor(w.bin).length > 1 ? ' · ' + yearLabel(vinOf(w)) : '') + (w.room ? ' · ' + w.room : '');
     $('aboutName').textContent = [w.name, w.vintage].filter(Boolean).join(' ');
     const facts = [['Bottle number', w.bin], ['Producer', w.producer], ['Grape', w.grape], ['Region', w.region], ['Country', w.country], ['Vintage', w.vintage], ['Room', w.room], ['Serve at', w.serve], ['Decant', w.decant], ['Current count', countOf(w) + (countOf(w) === 1 ? ' bottle' : ' bottles')]];
     const dl = $('aboutFacts'); dl.textContent = '';
@@ -479,7 +563,7 @@
     b.append(el('span', 'rbin', w.bin), nm, countBadge(countOf(w), opts.short));
     return b;
   }
-  function showOnMain(bin, from) { S.bin = bin; S.last = null; closeOverlay(from); render(); }
+  function showOnMain(bin, from, vin) { S.bin = bin; S.vin = vin == null ? null : vin; S.last = null; closeOverlay(from); render(); }
   function refreshPanels() {
     if (!$('lowOverlay').hidden) renderLow();
     if (!$('soldOverlay').hidden) renderSold();
@@ -491,9 +575,9 @@
   // After a save reaches the sheet: update the open wine's label, and its count if nobody is changing it.
   function refreshInvForm() {
     if (INV.mode !== 'edit') return;
-    const w = findWine(INV.sel);
+    const w = findKey(INV.sel);
     if (!w) return;
-    $('invKicker').textContent = 'Bottle ' + w.bin + (w.pending ? ' · waiting to save' : '');
+    $('invKicker').textContent = kickerOf(w);
     const c = countOf(w);
     if (INV.count === INV.base && c !== INV.base) { INV.base = c; INV.count = c; drawCount(); }
   }
@@ -571,7 +655,7 @@
     }).sort((a, b) => (countOf(a) - countOf(b)) || binSort(a, b));
     const box = $('lowList'); box.textContent = '';
     if (!list.length) { box.append(el('div', 'noresult', low.length ? 'None in this group.' : 'Nothing is low right now.')); return; }
-    for (const w of list) { const r = wineRow(w, { meta: true }); r.addEventListener('click', () => showOnMain(w.bin, 'lowOverlay')); box.append(r); }
+    for (const w of list) { const r = wineRow(w, { meta: true }); r.addEventListener('click', () => showOnMain(w.bin, 'lowOverlay', vinOf(w))); box.append(r); }
   }
 
   /* Recently sold: pulls from the sheet's Log (plus this tablet's waiting ones), undone pulls removed */
@@ -580,7 +664,7 @@
     if (connected()) {
       for (const op of S.queue) {
         if (op.list === 'bar' || (op.type && op.type !== 'delta')) continue;
-        ev.push({ at: op.at, bin: op.bin, name: op.name || ((findWine(op.bin) || {}).name) || '', delta: op.delta, verb: op.verb, device: S.settings.device, pending: true });
+        ev.push({ at: op.at, bin: op.bin, name: op.name || ((findWine(op.bin, op.vin) || {}).name) || '', delta: op.delta, verb: op.verb, device: S.settings.device, pending: true });
       }
     }
     ev.sort((a, b) => a.at - b.at);
@@ -589,7 +673,7 @@
       if (e.verb === 'Pulled' || e.verb === 'Returned') out.push(e);
       else if (e.verb === 'Undo pull' || e.verb === 'Undo return') {
         const want = e.verb === 'Undo pull' ? 'Pulled' : 'Returned';
-        for (let i = out.length - 1; i >= 0; i--) if (out[i].bin === e.bin && out[i].verb === want) { out.splice(i, 1); break; }
+        for (let i = out.length - 1; i >= 0; i--) if (out[i].bin === e.bin && out[i].verb === want && vintageOf(out[i].name) === vintageOf(e.name)) { out.splice(i, 1); break; }
       }
     }
     return out.reverse();
@@ -619,7 +703,7 @@
         const n = list.filter((x) => x.verb === 'Pulled' && dayKey(x.at) === k).length;
         box.append(el('div', 'day', dayLabel(e.at) + ' · ' + n + (n === 1 ? ' bottle' : ' bottles')));
       }
-      const w = findWine(e.bin);
+      const w = findWine(e.bin, vintageOf(e.name)) || findWine(e.bin);
       const r = el('button', 'result'); r.type = 'button'; r.setAttribute('role', 'listitem');
       const nm = el('span', 'rname', e.name || (w && w.name) || 'Bottle ' + e.bin);
       const sub = [w && w.room, e.device].filter(Boolean).join(' · ');
@@ -627,7 +711,7 @@
       r.append(el('span', 'rtime', clock(e.at)), el('span', 'rbin', e.bin), nm);
       if (e.verb === 'Returned') r.append(el('span', 'tag ret', 'Returned'));
       if (e.pending) r.append(el('span', 'tag wait', 'Waiting to save'));
-      if (w) r.addEventListener('click', () => showOnMain(w.bin, 'soldOverlay'));
+      if (w) r.addEventListener('click', () => showOnMain(w.bin, 'soldOverlay', vinOf(w)));
       box.append(r);
     }
   }
@@ -637,7 +721,7 @@
   const INV_EMPTY_TEXT = $('invEmpty').querySelector('p').textContent;
   function openInventory(then) {
     INV.filter = 'all'; INV.q = ''; $('invSearch').value = '';
-    INV.mode = 'none'; INV.sel = null; INV.msg = ''; INV.removed = null; showRemoved();
+    INV.mode = 'none'; INV.sel = null; INV.yearOf = null; INV.msg = ''; INV.removed = null; showRemoved();
     $('invEmpty').querySelector('p').textContent = INV_EMPTY_TEXT;
     openOverlay('invOverlay');
     if (then && then.add != null) startAdd(String(then.add)); else { showForm(); renderInvList(); }
@@ -667,33 +751,36 @@
     if (!list.length) { box.append(el('div', 'noresult', S.wines.length ? 'No wine matches.' : 'No wines loaded yet.')); return; }
     for (const w of list) {
       const r = wineRow(w, { short: true, noRoom: rooms.length ? 'No room' : '' });
-      if (INV.mode === 'edit' && INV.sel === w.bin) r.classList.add('sel');
-      r.addEventListener('click', () => selectWine(w.bin));
+      if (INV.mode === 'edit' && INV.sel === rowKey(w)) r.classList.add('sel');
+      r.addEventListener('click', () => selectWine(rowKey(w)));
       box.append(r);
     }
   }
   function setInvMsg(t, bad) { const m = $('invMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); }
   function invNotice(t, bad) {
     if ($('invOverlay').hidden) return;
-    if (INV.mode === 'edit' && !findWine(INV.sel)) { INV.mode = 'none'; INV.sel = null; showForm(); }
+    if (INV.mode === 'edit' && !findKey(INV.sel)) { INV.mode = 'none'; INV.sel = null; showForm(); }
     if (!$('invForm').hidden) setInvMsg(t, bad); else $('invEmpty').querySelector('p').textContent = t;
   }
+  const kickerOf = (w) => 'Bottle ' + w.bin + (rowsFor(w.bin).length > 1 ? ' · ' + yearLabel(vinOf(w)) : '') + (w.pending ? ' · waiting to save' : '');
   function showForm() {
     const adding = INV.mode === 'add';
-    const w = INV.mode === 'edit' ? findWine(INV.sel) : null;
+    const w = INV.mode === 'edit' ? findKey(INV.sel) : null;
     if (INV.mode === 'edit' && !w) INV.mode = 'none';
     $('invEmpty').hidden = INV.mode !== 'none';
     $('invForm').hidden = INV.mode === 'none';
     if (INV.mode === 'none') return;
     $('invNumRow').hidden = !adding;
-    $('invKicker').textContent = adding ? 'New wine' : 'Bottle ' + w.bin + (w.pending ? ' · waiting to save' : '');
-    $('invHeading').textContent = adding ? 'Add a wine' : w.name;
-    $('invName').value = adding ? '' : w.name;
-    $('invRoom').value = adding ? '' : (w.room || '');
+    const yearOf = adding && INV.yearOf ? findKey(INV.yearOf) : null;
+    $('invKicker').textContent = adding ? (yearOf ? 'Another year of bottle ' + yearOf.bin : 'New wine') : kickerOf(w);
+    $('invHeading').textContent = adding ? (yearOf ? 'Add another year' : 'Add a wine') : w.name;
+    $('invName').value = adding ? (yearOf ? yearOf.name : '') : w.name;
+    $('invRoom').value = adding ? (yearOf ? yearOf.room || '' : '') : (w.room || '');
     INV.base = adding ? 0 : countOf(w);
     INV.count = adding ? 1 : INV.base;
-    $('invSave').textContent = adding ? 'Add wine' : 'Save changes';
+    $('invSave').textContent = adding ? (yearOf ? 'Add this year' : 'Add wine') : 'Save changes';
     $('invShow').hidden = adding;
+    $('invAddYear').hidden = adding;
     $('invRemove').hidden = adding;
     $('invConfirm').hidden = true; $('invActions').hidden = false;
     if (adding) { $('invNum').value = INV.num || ''; checkNum(); }
@@ -725,19 +812,24 @@
     const msg = $('invNumMsg'); msg.className = 'hint';
     if (!v) { msg.textContent = 'The number for the rack label and wine list.'; return false; }
     if (v[0] === '0') { msg.textContent = 'Bottle numbers do not start with 0.'; msg.classList.add('bad'); return false; }
-    const w = findWine(v);
-    if (w) { msg.textContent = 'Bottle ' + v + ' is already ' + w.name + '.'; msg.classList.add('bad'); return false; }
+    // A number already in use can take another year of a wine: the name must carry the new year.
+    const rows = rowsFor(v);
+    if (rows.length) {
+      msg.textContent = 'Bottle ' + v + ' is ' + rows.map((w) => w.name).join(' and ') + '. Adding makes another year of it: put the new year in the name.';
+      return true;
+    }
     msg.textContent = 'Bottle ' + v + ' is free.'; msg.classList.add('good'); return true;
   }
-  function selectWine(bin) { touch(); INV.mode = 'edit'; INV.sel = bin; INV.removed = null; showRemoved(); showForm(); renderInvList(); }
-  function startAdd(num) {
-    INV.mode = 'add'; INV.sel = null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5); INV.removed = null; showRemoved();
+  function selectWine(key) { touch(); INV.mode = 'edit'; INV.sel = key; INV.removed = null; showRemoved(); showForm(); renderInvList(); }
+  function startAdd(num, yearOf) {
+    INV.mode = 'add'; INV.sel = null; INV.yearOf = yearOf || null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5); INV.removed = null; showRemoved();
     showForm(); renderInvList();
-    setTimeout(() => { const f = $(INV.num && !findWine(INV.num) ? 'invName' : 'invNum'); if (f) f.focus(); }, 60);
+    setTimeout(() => { const f = $(INV.num && (yearOf || !findWine(INV.num)) ? 'invName' : 'invNum'); if (f) f.focus(); }, 60);
   }
   $('invAddBtn').addEventListener('click', () => startAdd(''));
+  $('invAddYear').addEventListener('click', () => { touch(); const w = findKey(INV.sel); if (w) startAdd(w.bin, rowKey(w)); });
   $('invCancel').addEventListener('click', () => { INV.mode = 'none'; INV.sel = null; showForm(); renderInvList(); });
-  $('invShow').addEventListener('click', () => { if (INV.sel) showOnMain(INV.sel, 'invOverlay'); });
+  $('invShow').addEventListener('click', () => { const w = findKey(INV.sel); if (w) showOnMain(w.bin, 'invOverlay', vinOf(w)); });
   $('invSearch').addEventListener('input', (e) => { touch(); INV.q = e.target.value; renderInvList(); });
   $('invNum').addEventListener('input', checkNum);
   $('invRoom').addEventListener('input', drawRooms);
@@ -753,7 +845,7 @@
     touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     padBuf = String(INV.count); padFresh = true;
-    const w = INV.mode === 'edit' ? findWine(INV.sel) : null;
+    const w = INV.mode === 'edit' ? findKey(INV.sel) : null;
     $('padSub').textContent = w ? 'Bottle ' + w.bin + ' · ' + w.name : (INV.num ? 'New wine · bottle ' + INV.num : 'New wine');
     drawPad(); openOverlay('countOverlay');
   }
@@ -791,20 +883,22 @@
   }
   $('invRemove').addEventListener('click', () => {
     touch();
-    const w = findWine(INV.sel);
+    const w = findKey(INV.sel);
     if (!w) return;
     const c = countOf(w);
-    $('invConfirmText').textContent = 'Remove ' + w.name + ' (bottle ' + w.bin + ') from the list? Its row stays in the sheet with OLD in front of the number, so ' +
-      w.bin + ' can be used for another wine.' + (c > 0 ? ' The count still shows ' + c + (c === 1 ? ' bottle.' : ' bottles.') : '');
+    const others = rowsFor(w.bin).length - 1;
+    $('invConfirmText').textContent = 'Remove ' + w.name + ' (bottle ' + w.bin + ') from the list? Its row stays in the sheet with OLD in front of the number' +
+      (others ? '. The other ' + (others === 1 ? 'year' : others + ' years') + ' of bottle ' + w.bin + ' stay on the list.' : ', so ' + w.bin + ' can be used for another wine.') +
+      (c > 0 ? ' The count still shows ' + c + (c === 1 ? ' bottle.' : ' bottles.') : '');
     $('invActions').hidden = true; $('invConfirm').hidden = false; setInvMsg('');
   });
   $('invRemoveNo').addEventListener('click', () => { touch(); $('invConfirm').hidden = true; $('invActions').hidden = false; });
   $('invRemoveYes').addEventListener('click', () => {
     touch();
-    const w = findWine(INV.sel);
+    const w = findKey(INV.sel);
     if (!w) return;
-    const snap = { bin: w.bin, name: w.name, room: w.room || '', onHand: countOf(w), history: w.history || [] };
-    queueOrApply({ type: 'remove', bin: w.bin, verb: 'Removed' });
+    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', onHand: countOf(w), history: w.history || [] };
+    queueOrApply({ type: 'remove', bin: w.bin, vin: vinOf(w), verb: 'Removed' });
     INV.mode = 'none'; INV.sel = null; INV.removed = snap;
     showForm(); renderInvList(); showRemoved();
   });
@@ -812,11 +906,11 @@
     touch();
     const r = INV.removed;
     if (!r) return;
-    const other = findWine(r.bin);
-    if (other) { $('invRemovedText').textContent = 'Bottle ' + r.bin + ' is now ' + other.name + ', so the old wine cannot come back.'; return; }
+    const other = findWine(r.bin, r.vin);
+    if (other) { $('invRemovedText').textContent = 'Bottle ' + r.bin + ' has ' + (r.vin ? 'a ' + r.vin + ' row' : 'a row with no year') + ' again (' + other.name + '), so the old wine cannot come back.'; return; }
     queueOrApply(Object.assign({ type: 'restore', verb: 'Brought back' }, r));
     INV.removed = null; showRemoved();
-    INV.mode = 'edit'; INV.sel = r.bin; INV.msg = 'Brought back ' + r.name + '. ' + savedWhere();
+    INV.mode = 'edit'; INV.sel = r.bin + '|' + (r.vin || ''); INV.msg = 'Brought back ' + r.name + '. ' + savedWhere();
     showForm(); renderInvList();
   });
 
@@ -828,19 +922,19 @@
       overlayPending(); save('queue', S.queue); save('wines', S.wines);
       scheduleSync(250);
     } else if (op.type === 'add') {
-      S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: op.value, par: '', history: [] });
+      S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', onHand: op.value, par: '', history: [] });
       save('wines', S.wines);
     } else if (op.type === 'remove') {
-      S.wines = S.wines.filter((w) => w.bin !== op.bin);
+      S.wines = S.wines.filter((w) => !sameRow(op, w));
       save('wines', S.wines);
     } else if (op.type === 'restore') {
-      if (!findWine(op.bin)) S.wines.push({ bin: op.bin, name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [] });
+      if (!findWine(op.bin, op.vin)) S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [] });
       save('wines', S.wines);
     } else {
-      const w = findWine(op.bin);
+      const w = S.wines.find((x) => sameRow(op, x));
       if (!w) return;
       if (op.type === 'set') w.onHand = op.value;
-      if (op.name != null) w.name = op.name;
+      if (op.name != null) { w.name = op.name; if (op.newVin != null) w.vin = op.newVin; }
       if (op.room != null) w.room = op.room;
       save('wines', S.wines);
     }
@@ -855,27 +949,74 @@
       if (!checkNum()) { setInvMsg(INV.num ? 'Pick a bottle number that is not in use.' : 'Type the bottle number.', true); return; }
       if (!name) { setInvMsg('Type the wine\'s name.', true); return; }
       if (room && roomBlocked()) { setInvMsg('The sheet has no column headed Room, so rooms cannot be saved yet. Clear the room or add that column.', true); return; }
-      const bin = INV.num;
-      queueOrApply({ type: 'add', bin, name, room, value: INV.count, verb: 'Added' });
-      INV.mode = 'edit'; INV.sel = bin; INV.msg = 'Added ' + name + ' as bottle ' + bin + '. ' + savedWhere();
+      const bin = INV.num; const vin = vintageOf(name);
+      const same = findWine(bin, vin);
+      if (same) { setInvMsg('Bottle ' + bin + ' already has ' + (vin ? 'a ' + vin + ' row' : 'a row with no year') + ': ' + same.name + '. Put the new year in the name.', true); return; }
+      const sibs = rowsFor(bin).length;
+      queueOrApply({ type: 'add', bin, vin, name, room, value: INV.count, verb: 'Added' });
+      INV.mode = 'edit'; INV.sel = bin + '|' + vin; INV.yearOf = null;
+      INV.msg = (sibs ? 'Added ' + yearLabel(vin) + ' of bottle ' + bin + ': staff now pick the year when they pull it. ' : 'Added ' + name + ' as bottle ' + bin + '. ') + savedWhere();
       showForm(); renderInvList();
       return;
     }
-    const w = findWine(INV.sel);
+    const w = findKey(INV.sel);
     if (!w) return;
     if (!name) { setInvMsg('The wine needs a name.', true); return; }
     const edit = {};
-    if (name !== w.name) edit.name = name;
+    // A new name can change the year; it must not match another year of the same number.
+    const newVin = S.meta && S.meta.vinCol ? vinOf(w) : vintageOf(name);
+    if (name !== w.name) {
+      const clash = rowsFor(w.bin).find((x) => x !== w && vinOf(x) === newVin);
+      if (clash) { setInvMsg('Bottle ' + w.bin + ' already has ' + (newVin ? 'a ' + newVin + ' row' : 'a row with no year') + ': ' + clash.name + '.', true); return; }
+      edit.name = name; edit.newVin = newVin;
+    }
     if (room !== (w.room || '')) {
       if (roomBlocked()) { setInvMsg('The sheet has no column headed Room, so rooms cannot be saved yet. Add one next to the wine names.', true); return; }
       edit.room = room;
     }
     const countChanged = INV.count !== countOf(w);
     if (!Object.keys(edit).length && !countChanged) { setInvMsg('Nothing changed.', false); return; }
-    if (Object.keys(edit).length) queueOrApply(Object.assign({ type: 'edit', bin: w.bin, verb: 'Changed' }, edit));
-    if (countChanged) queueOrApply({ type: 'set', bin: w.bin, value: INV.count, verb: 'Count set' });
+    const oldVin = vinOf(w); const nowVin = edit.newVin != null ? edit.newVin : oldVin;
+    if (Object.keys(edit).length) queueOrApply(Object.assign({ type: 'edit', bin: w.bin, vin: oldVin, verb: 'Changed' }, edit));
+    if (countChanged) queueOrApply({ type: 'set', bin: w.bin, vin: nowVin, value: INV.count, verb: 'Count set' });
+    INV.sel = w.bin + '|' + nowVin;
     INV.msg = 'Saved. ' + savedWhere();
     showForm(); renderInvList();
+  });
+
+  /* Remove one year of a bottle number from the main screen: a manager's job (PIN, if one is set).
+     The row stays in the sheet with OLD in front of the number; Undo brings it back. */
+  let yearToRemove = null;
+  $('removeYearBtn').addEventListener('click', () => {
+    touch();
+    const w = current().w;
+    if (!w || rowsFor(w.bin).length < 2) return;
+    const go = () => openRemoveYear(rowKey(w));
+    if (S.settings.pinHash) openPin('unlock', go, 'remove a year'); else go();
+  });
+  function openRemoveYear(key) {
+    const w = findKey(key);
+    if (!w) return;
+    yearToRemove = key;
+    const others = rowsFor(w.bin).filter((x) => x !== w).map((x) => yearLabel(vinOf(x)));
+    const c = countOf(w);
+    $('yrTitle').textContent = 'Remove ' + yearLabel(vinOf(w)) + '?';
+    $('yrSub').textContent = 'Bottle ' + w.bin + ' · ' + w.name;
+    $('yrText').textContent = w.name + ' comes off the list. Its row stays in the sheet with OLD in front of the number, and ' +
+      others.join(' and ') + (others.length === 1 ? ' stays' : ' stay') + ' on the list.' + (c > 0 ? ' The count still shows ' + c + (c === 1 ? ' bottle.' : ' bottles.') : '');
+    $('yrYes').textContent = 'Remove ' + yearLabel(vinOf(w));
+    openOverlay('yearOverlay');
+  }
+  $('yrNo').addEventListener('click', () => { touch(); closeOverlay('yearOverlay'); });
+  $('yrYes').addEventListener('click', () => {
+    touch();
+    const w = findKey(yearToRemove);
+    closeOverlay('yearOverlay');
+    if (!w) return;
+    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', onHand: countOf(w), history: w.history || [] };
+    S.vin = null;
+    S.last = { kind: 'remove', bin: w.bin, vin: vinOf(w), snap, time: timeNow() };
+    queueOrApply({ type: 'remove', bin: w.bin, vin: vinOf(w), verb: 'Removed' });
   });
 
   /* ---------- Bar Inventory ---------- */
@@ -1447,7 +1588,7 @@
     $('demoBtn').dataset.armed = '';
     S.settings.linked = false; save('settings', S.settings);
     S.queue = []; save('queue', S.queue);
-    S.wines = DEMO_WINES.map((w) => Object.assign({}, w)); save('wines', S.wines);
+    S.wines = demoWines(); save('wines', S.wines);
     S.meta = null; save('meta', null);
     S.recent = []; save('recent', S.recent);
     S.bar = demoBar(); save('bar', S.bar);
@@ -1502,7 +1643,7 @@
     const m = /^([A-Z]+):\s*/.exec(msg);
     const e = new Error(m ? msg.slice(m[0].length) : msg); e.code = m ? m[1] : ''; throw e;
   }
-  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false });
+  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false, vinCol: !!res.vinCol });
   // What goes to the script for each waiting change.
   function wireOp(o) {
     if (o.list === 'bar') {
@@ -1511,6 +1652,7 @@
       return b;
     }
     const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };
+    if (o.vin != null && o.type !== 'add') out.vin = o.vin;
     if (o.type === 'set') Object.assign(out, { type: 'set', value: o.value });
     else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value });
     else if (o.type === 'edit') { out.type = 'edit'; if (o.name != null) out.name = o.name; if (o.room != null) out.room = o.room; }

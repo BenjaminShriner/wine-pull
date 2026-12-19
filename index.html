@@ -82,6 +82,7 @@
           <div class="namecol">
             <h1 id="wineName" class="winename"></h1>
             <p id="wineMeta" class="winemeta"></p>
+            <div id="vinRow" class="vins" role="group" aria-label="Year on the label" hidden></div>
           </div>
           <div class="countcol">
             <div id="count" class="count"></div>
@@ -95,6 +96,7 @@
         <button type="button" id="pullBtn" class="pull">Pull 1 bottle</button>
         <div class="bottom">
           <button type="button" id="returnBtn" class="ghost return">Return 1</button>
+          <button type="button" id="removeYearBtn" class="ghost danger remove-year" hidden>Remove this year</button>
           <div id="lastBox" class="lastbox" hidden>
             <span id="lastText"></span>
             <button type="button" id="undoBtn" class="undo">Undo</button>
@@ -322,6 +324,7 @@
               <button type="submit" id="invSave" class="solid">Save</button>
               <button type="button" id="invCancel" class="ghost">Cancel</button>
               <button type="button" id="invShow" class="ghost">Show on main screen</button>
+              <button type="button" id="invAddYear" class="ghost">Add another year</button>
               <button type="button" id="invRemove" class="ghost danger inv-remove">Remove from list</button>
             </div>
             <div id="invConfirm" class="inv-confirm" hidden>
@@ -455,6 +458,20 @@
         <button type="button" class="key" data-b="." aria-label="Decimal point">.</button><button type="button" class="key" data-b="0">0</button><button type="button" class="key key-word" data-b="back" aria-label="Delete last digit">Back</button>
       </div>
       <div class="pad-actions"><button type="button" id="bpSet" class="solid">Set</button></div>
+    </div>
+  </div>
+
+  <!-- Remove one year of a bottle number (main screen) -->
+  <div id="yearOverlay" class="overlay" hidden>
+    <div class="sheet pin-sheet year-sheet">
+      <div class="sheet-head">
+        <div><h2 id="yrTitle">Remove this year?</h2><div id="yrSub" class="sub"></div></div>
+      </div>
+      <p id="yrText" class="year-text"></p>
+      <div class="row year-actions">
+        <button type="button" id="yrYes" class="solid">Remove</button>
+        <button type="button" id="yrNo" class="ghost">Keep it</button>
+      </div>
     </div>
   </div>
 
