@@ -444,3 +444,14 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .inv-form .price-box span{line-height:60px}
 #sectionOverlay .sheet{max-width:1080px}
 #sectionList{grid-template-columns:repeat(4,1fr)}
+
+.label-tip{font-weight:400;font-size:15px;margin-left:6px}
+.new-overlay{align-items:flex-start;padding-top:40px;z-index:60}
+.new-sheet{max-width:720px}
+.new-body{padding:22px 24px 26px}
+.new-row{display:flex;gap:12px}
+.new-row input{font-family:inherit;flex:1;min-width:0;height:60px;padding:0 16px;border-radius:10px;border:1px solid var(--ghostEdge);background:var(--field);color:var(--ink);font-size:24px}
+.new-row .solid{height:60px;padding:0 32px;flex:none}
+.new-body .hint{margin:12px 0 0}
+.inv-form .room-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.inv-form .room-chips .fchip{flex:none}

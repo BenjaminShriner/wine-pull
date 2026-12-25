@@ -480,7 +480,7 @@
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
     ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay', 'yearOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
-    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('countryOverlay'); closeOverlay('sectionOverlay'); closeOverlay('invOverlay'); }
+    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('countryOverlay'); closeOverlay('sectionOverlay'); closeOverlay('newOverlay'); closeOverlay('invOverlay'); }
     if (!$('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('barPadOverlay'); closeOverlay('barInvOverlay'); }
     if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
@@ -495,7 +495,7 @@
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay', 'countryOverlay', 'sectionOverlay', 'yearOverlay',
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay', 'countryOverlay', 'sectionOverlay', 'newOverlay', 'yearOverlay',
     'barLowOverlay', 'barSoldOverlay', 'barInvOverlay', 'barPadOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
@@ -907,6 +907,8 @@
       c.addEventListener('click', () => { touch(); $('invRoom').value = r === cur ? '' : r; drawRooms(); });
       box.append(c);
     }
+    const on = box.querySelector('[aria-pressed=true]'); // many rooms slide sideways: keep the picked one in view
+    if (on && on.offsetLeft + on.offsetWidth > box.offsetLeft + box.clientWidth) box.scrollLeft = on.offsetLeft - box.offsetLeft;
   }
   /* Country: picked from a list, for the open wine or to filter the wines on the left */
   const NO_COUNTRY = 'No country';
@@ -926,7 +928,7 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     const used = new Set(S.wines.map((w) => w.country).filter(Boolean));
     const filter = what === 'filter';
-    const names = (filter ? [...used] : [...new Set([...COUNTRIES, ...used])]).sort((a, b) => a.localeCompare(b));
+    const names = (filter ? [...used] : [...new Set([...COUNTRIES, ...used, ...(INV.pick ? [INV.pick] : [])])]).sort((a, b) => a.localeCompare(b));
     const w = !filter && INV.mode === 'edit' ? findKey(INV.sel) : null;
     $('countryTitle').textContent = filter ? 'Show wines from' : 'Country';
     $('countrySub').textContent = filter ? '' : w ? 'Bottle ' + w.bin + ' · ' + w.name : 'New wine';
@@ -941,33 +943,73 @@
       });
       box.append(c);
     }
+    $('countryNew').hidden = filter;
     openOverlay('countryOverlay');
   }
+  /* A brand new country, menu place or kind of wine, typed by hand. A name already on the list is used as it is there. */
+  const sameName = (a, b) => normName(a) === normName(b);
+  const normName = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const spelled = (text, list) => list.includes(text) ? text : list.find((x) => sameName(x, text)) || text;
+  let newDone = null;
+  function openNew(title, sub, hint, onDone) {
+    touch(); newDone = onDone;
+    $('newTitle').textContent = title; $('newSub').textContent = sub; $('newInput').value = '';
+    $('newMsg').textContent = hint; $('newMsg').className = 'hint';
+    openOverlay('newOverlay');
+    setTimeout(() => $('newInput').focus(), 50);
+  }
+  $('newForm').addEventListener('submit', (e) => {
+    e.preventDefault(); touch();
+    const v = $('newInput').value.replace(/\s+/g, ' ').trim();
+    const bad = !v ? 'Type a name first.' : /[()<>]/.test(v) || !/^[A-Za-z\u00c0-\u024f0-9]/.test(v) ? 'Start with a letter or number, and leave out ( ) < >.' : '';
+    if (bad) { $('newMsg').textContent = bad; $('newMsg').className = 'hint bad'; return; }
+    const no = newDone(v); // a name that cannot be used comes back as the reason
+    if (no) { $('newMsg').textContent = no; $('newMsg').className = 'hint bad'; return; }
+    closeOverlay('newOverlay');
+  });
+  $('countryNew').addEventListener('click', () => openNew('New country', $('countrySub').textContent, 'It joins the list once the wine is saved.', (v) => {
+    const short = { usa: 'United States', us: 'United States', america: 'United States', unitedstatesofamerica: 'United States' }[normName(v)];
+    INV.pick = short || spelled(v, [...COUNTRIES, ...S.wines.map((w) => w.country).filter(Boolean)]);
+    closeOverlay('countryOverlay'); drawCountry(); drawRegions();
+  }));
   $('invCountry').addEventListener('click', () => openCountries('wine'));
 
   /* Menu section: where the wine goes on the printed menu. Picked in plain words: the kind of wine, then
      the place. The sheet keeps the menu's own heading. The list comes from the sheet's script. */
   const regionBlocked = () => connected() && !(S.meta && S.meta.canRegion);
   const sectionBlocked = () => connected() && !(S.meta && S.meta.canSection);
-  const sectionList = () => (connected() ? (S.meta && S.meta.sections) || [] : DEMO_SECTIONS);
+  const listedSections = () => (connected() ? (S.meta && S.meta.sections) || [] : DEMO_SECTIONS);
+  // A brand new kind is saved as "Viognier (after Merlot)": the menu script adds that heading there, then leaves plain "Viognier" in the sheet.
+  const AFTER = / \(after .+\)$/;
+  // The script's list, plus the sections typed as new that a wine already uses.
+  function sectionList() {
+    const list = listedSections().slice();
+    const typed = [...new Set(S.wines.map((w) => w.section).concat(INV.section).filter(Boolean))].sort((a, b) => AFTER.test(a) - AFTER.test(b) || a.localeCompare(b));
+    for (const t of typed) {
+      if (list.some((s) => s[2] === t)) continue;
+      const i = readSection(t);
+      if (!list.some((s) => s[0] === i.kind && s[1] === i.place)) list.push([i.kind, i.place, t, COUNTRIES.includes(i.place) ? i.place : '']);
+    }
+    return list;
+  }
   // "Pinot Noir > Italy" is not in the list yet, but the list has other "Pinot Noir > ..." sections.
-  function sectionInfo(section) {
-    const list = sectionList();
+  function readSection(section) {
+    const list = listedSections();
     const hit = list.find((s) => s[2] === section);
     if (hit) return { kind: hit[0], place: hit[1] };
     const f = section.split(' > ');
     const kin = f.length === 2 && list.find((s) => s[2].startsWith(f[0] + ' > '));
-    return kin ? { kind: kin[0], place: f[1] } : { kind: section, place: '' };
+    return kin ? { kind: kin[0], place: f[1] } : { kind: section.replace(AFTER, ''), place: '' };
   }
   function drawSection() {
-    const b = $('invSection'); const i = INV.section ? sectionInfo(INV.section) : null;
+    const b = $('invSection'); const i = INV.section ? readSection(INV.section) : null;
     b.textContent = i ? [i.kind, i.place].filter(Boolean).join(' · ') : 'Pick a section';
     b.classList.toggle('none', !i);
     b.disabled = sectionBlocked();
     drawMenuNote();
   }
   // What the menu still needs: a wine goes on when it is in stock and has a price and a section.
-  const menuMissing = (price, section) => [price ? '' : 'a price', section ? '' : 'a menu section'].filter(Boolean).join(' and ');
+  const menuMissing = (price, section) => [price ? '' : 'a price', section ? '' : 'a section'].filter(Boolean).join(' and ');
   function drawMenuNote() {
     const m = $('invMenuNote');
     if (INV.mode === 'none') return;
@@ -975,7 +1017,7 @@
     $('invPriceCheck').hidden = !(w && w.priceCheck && !priceBlocked());
     const need = menuMissing(readPrice($('invPrice').value), INV.section);
     m.classList.toggle('need', !sectionBlocked() && !!need);
-    m.textContent = sectionBlocked() ? 'Needs a Menu Section column in the sheet.' : need ? 'For the menu, add ' + need + '.'
+    m.textContent = sectionBlocked() ? 'Needs a Menu Section column in the sheet.' : need ? 'The menu needs ' + need + '.'
       : INV.count > 0 ? 'Ready for the menu.' : 'Off the menu while it is out.';
   }
   function sectionButtons(list, current, onPick) {
@@ -987,36 +1029,58 @@
     }
     box.scrollTop = 0;
   }
+  const wineTitle = () => $('invName').value.trim() || 'New wine';
   function openSection() {
     touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    const list = sectionList(); const now = INV.section ? sectionInfo(INV.section).kind : 'No section';
-    const kinds = [...new Set(list.map((s) => s[0]))];
-    if (INV.section && !kinds.includes(now)) kinds.push(now);
+    const now = INV.section ? readSection(INV.section).kind : 'No section';
+    const kinds = [...new Set(sectionList().map((s) => s[0]))];
     $('sectionTitle').textContent = 'What kind of wine is it?';
-    $('sectionSub').textContent = $('invName').value.trim() || 'New wine';
+    $('sectionSub').textContent = wineTitle();
     $('sectionBack').hidden = true;
-    sectionButtons(kinds.map((k) => [k, k]).concat([['No section', 'Not on the menu']]), now, (kind) => {
-      if (kind === 'No section') return setSection('', '');
-      const places = list.filter((s) => s[0] === kind);
-      if (!places.length) return closeOverlay('sectionOverlay'); // a section the list does not know: left as it is
-      if (places.length === 1 && !places[0][1]) return setSection(places[0][2], '');
-      const home = places.filter((s) => s[1] === INV.pick);
-      if (INV.pick && home.length) return setSection(home[0][2], '');
-      openPlaces(kind, places);
-    });
+    $('sectionNew').hidden = false; $('sectionNew').textContent = '+ New kind of wine'; onNew = newKind;
+    sectionButtons(kinds.map((k) => [k, k]).concat([['No section', 'Not on the menu']]), now, (kind) => (kind === 'No section' ? setSection('', '') : pickKind(kind)));
     openOverlay('sectionOverlay');
+  }
+  let onNew = null;
+  $('sectionNew').addEventListener('click', () => onNew());
+  function pickKind(kind) {
+    const places = sectionList().filter((s) => s[0] === kind);
+    if (places.length === 1 && !places[0][1]) return setSection(places[0][2], '');
+    openPlaces(kind, places);
   }
   function openPlaces(kind, places) {
     const parent = (places.find((s) => s[2].includes(' > ')) || ['', '', ''])[2].split(' > ')[0];
     // The wine's own places first. A country this kind does not have yet gets its own heading on the menu.
-    const own = places.filter((s) => INV.pick && s[3] === INV.pick);
+    const own = places.filter((s) => INV.pick && (s[3] === INV.pick || s[1] === INV.pick));
     const rest = places.filter((s) => !own.includes(s));
-    const fresh = parent && INV.pick && INV.pick !== 'United States' ? [[parent + ' > ' + INV.pick, INV.pick + ' (new heading)', INV.pick]] : [];
+    const fresh = parent && INV.pick && !own.length ? [[parent + ' > ' + INV.pick, INV.pick + ' (new heading)', INV.pick]] : [];
     const opts = own.map((s) => [s[2], s[1], s[3], 'own']).concat(fresh, rest.map((s) => [s[2], s[1], s[3]]));
     $('sectionTitle').textContent = kind + ': where from?';
     $('sectionBack').hidden = false;
+    $('sectionNew').hidden = !parent; $('sectionNew').textContent = '+ New place';
+    onNew = () => openNew('New place for ' + kind, wineTitle(), 'A country or region. It becomes a heading under ' + kind + ' on the menu.', (v) => {
+      const place = spelled(v, places.map((s) => s[1]).concat(COUNTRIES));
+      const hit = places.find((s) => s[1] === place);
+      setSection(hit ? hit[2] : parent + ' > ' + place, hit ? hit[3] : COUNTRIES.includes(place) ? place : '');
+    });
     sectionButtons(opts.map((o) => [o[0], o[1], o[3]]), INV.section, (section) => setSection(section, (opts.find((o) => o[0] === section) || [])[2]));
+  }
+  // A brand new kind of wine gets its own heading, so the tablet asks where on the menu it goes.
+  function newKind() {
+    openNew('New kind of wine', wineTitle(), 'It becomes a new heading on the menu. Next, pick where it goes.', (v) => {
+      const list = sectionList();
+      const hit = list.find((s) => sameName(s[0], v) || sameName(s[2], v) || sameName(s[2].split(' > ')[0], v));
+      if (hit) { pickKind(hit[0]); return ''; }
+      const place = list.map((s) => s[1]).concat(COUNTRIES).find((x) => x && sameName(x, v));
+      if (place) return place + ' is a place, not a kind of wine. Pick the kind first, then the place.';
+      // Each kind's last heading on the menu; one that is itself still waiting to be added cannot be the marker.
+      const last = new Map(list.filter((s) => !AFTER.test(s[2])).map((s) => [s[0], s[2].split(' > ')[0]]));
+      $('sectionTitle').textContent = v + ': what does it come after on the menu?';
+      $('sectionBack').hidden = false; $('sectionNew').hidden = true;
+      sectionButtons([...last].map(([kind, heading]) => [heading, kind]), '', (heading) => setSection(v + ' (after ' + heading + ')', ''));
+      return '';
+    });
   }
   function setSection(section, country) {
     INV.section = section;
@@ -1188,7 +1252,7 @@
     e.preventDefault(); touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     const name = $('invName').value.replace(/\s+/g, ' ').trim();
-    const room = $('invRoom').value.replace(/\s+/g, ' ').trim();
+    const room = spelled($('invRoom').value.replace(/\s+/g, ' ').trim(), roomsOf());
     const country = countryBlocked() ? '' : INV.pick;
     const region = regionBlocked() ? '' : $('invRegion').value.replace(/\s+/g, ' ').trim();
     const section = sectionBlocked() ? '' : INV.section;

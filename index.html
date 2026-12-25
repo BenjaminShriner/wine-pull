@@ -315,7 +315,7 @@
             </div>
             <span id="invNumMsg" class="hint num-msg"></span>
             <div class="field">
-              <label for="invRoom">Room</label>
+              <label for="invRoom">Room <span class="label-tip">Tap one, or type a new one</span></label>
               <div class="room-row"><input id="invRoom" type="text" maxlength="60" spellcheck="false" autocapitalize="words"><div id="invRooms" class="room-chips"></div></div>
             </div>
             <div class="country-notes">
@@ -325,7 +325,7 @@
                 <span id="invCountryHint" class="hint" hidden>Needs a Country column in the sheet.</span>
               </div>
               <div class="field">
-                <label for="invRegion">Appellation</label>
+                <label for="invRegion">Appellation <span class="label-tip">Type any, new or used before</span></label>
                 <input id="invRegion" type="text" maxlength="80" list="regionNames" autocomplete="off" spellcheck="false" autocapitalize="words" placeholder="As the menu prints it, like Napa Valley">
                 <datalist id="regionNames"></datalist>
               </div>
@@ -521,6 +521,7 @@
     <div class="sheet country-sheet">
       <div class="sheet-head">
         <div><h2 id="countryTitle">Country</h2><div id="countrySub" class="sub"></div></div>
+        <button type="button" id="countryNew" class="ghost section-back">+ New country</button>
         <button type="button" class="close" data-close="countryOverlay">Close</button>
       </div>
       <div id="countryList" class="countries" role="group" aria-label="Countries"></div>
@@ -532,11 +533,26 @@
     <div class="sheet country-sheet">
       <div class="sheet-head">
         <div><h2 id="sectionTitle"></h2><div id="sectionSub" class="sub"></div></div>
+        <button type="button" id="sectionNew" class="ghost section-back"></button>
         <button type="button" id="sectionBack" class="ghost section-back" hidden>Back</button>
         <button type="button" class="close" data-close="sectionOverlay">Close</button>
       </div>
       <div id="sectionList" class="countries" role="group" aria-label="Menu sections"></div>
     </div>
+  </div>
+
+  <!-- Type a new country, menu place or kind of wine -->
+  <div id="newOverlay" class="overlay new-overlay" hidden>
+    <form id="newForm" class="sheet new-sheet" autocomplete="off">
+      <div class="sheet-head">
+        <div><h2 id="newTitle"></h2><div id="newSub" class="sub"></div></div>
+        <button type="button" class="close" data-close="newOverlay">Cancel</button>
+      </div>
+      <div class="new-body">
+        <div class="new-row"><input id="newInput" type="text" maxlength="40" spellcheck="false" autocapitalize="words" aria-labelledby="newTitle"><button type="submit" id="newAdd" class="solid">Add</button></div>
+        <p id="newMsg" class="hint" role="status"></p>
+      </div>
+    </form>
   </div>
 
   <!-- Find by name -->
