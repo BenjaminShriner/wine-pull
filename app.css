@@ -482,3 +482,7 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #biStepper{gap:8px}
 #biStepper .step{padding:0 12px;min-width:58px}
 #biStepper .step-value{min-width:104px;font-size:32px}
+/* Bar screen: show one type of item */
+.bar-type{width:100%;font-weight:700}
+.bar-type.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.bar-type.on::after{border-color:var(--bg)}

@@ -58,6 +58,7 @@
   const demoBar = () => ({ live: true, demo: true, low: 0.5, items: DEMO_BAR.map(([name, count, ver, type, room, country, price, notes]) => ({ name, count, ver, type, room, country, price, notes: notes || '' })), recent: [] });
   // The usual kinds of bar item, and countries bar bottles often come from. Any other can be typed.
   const BAR_TYPES = ['Whiskey', 'Vodka', 'Gin', 'Rum', 'Tequila & Mezcal', 'Brandy & Cognac', 'Liqueur', 'Vermouth', 'Port & Sherry', 'Bitters', 'Beer', 'Mixer'];
+  const NO_TYPE = 'No type';
   const BAR_COUNTRIES = ['Barbados', 'England', 'Ireland', 'Jamaica', 'Japan', 'Mexico', 'Netherlands', 'Poland', 'Puerto Rico', 'Scotland', 'Sweden'];
 
   const DEFAULTS = { key: '', scriptUrl: '', linked: false, theme: 'auto', device: 'Bar tablet', pinHash: '' };
@@ -77,6 +78,7 @@
     barVer: null,
     barLast: null,
     barQ: '',
+    barType: '',
     barLock: 0,
     bin: '',
     vin: null,
@@ -496,8 +498,8 @@
     if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.vin = null; S.last = null; render(); }
-    if ((S.barSel || S.barLast || S.barQ) && idle > IDLE_CLEAR_MS) {
-      S.barSel = ''; S.barVer = null; S.barLast = null; S.barQ = ''; $('barSearch').value = '';
+    if ((S.barSel || S.barLast || S.barQ || S.barType) && idle > IDLE_CLEAR_MS) {
+      S.barSel = ''; S.barVer = null; S.barLast = null; S.barQ = ''; S.barType = ''; $('barSearch').value = '';
       if (document.activeElement === $('barSearch')) $('barSearch').blur();
       $('barList').scrollTop = 0; render();
     }
@@ -1543,12 +1545,17 @@
     const terms = S.barQ.toLowerCase().split(/\s+/).filter(Boolean);
     const groups = new Map();
     for (const i of list) { const k = bkey(i.name); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
-    const shown = [...groups.values()].filter((rows) => rows.some((i) => terms.every((t) => barHay(i).includes(t))));
+    // By name (or anything else written about it) and by type; both together narrow it down.
+    const types = [...new Set(list.map((i) => i.type).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (S.barType && S.barType !== NO_TYPE && !types.includes(S.barType)) S.barType = '';
+    $('barType').hidden = !types.length; $('barType').textContent = S.barType || 'All types'; $('barType').classList.toggle('on', !!S.barType);
+    const fits = (i) => (!S.barType || (i.type || NO_TYPE) === S.barType) && terms.every((t) => barHay(i).includes(t));
+    const shown = [...groups.values()].filter((rows) => rows.some(fits));
     $('barSearchClear').hidden = !S.barQ;
     box.textContent = '';
     const letters = $('barLetters'); letters.textContent = '';
     if (!shown.length) {
-      box.append(el('div', 'noresult', list.length ? 'No bar item matches that. Try fewer letters.' : 'No bar items on the sheet yet.'));
+      box.append(el('div', 'noresult', list.length ? 'No bar item matches that. Try fewer letters' + (S.barType ? ' or all types.' : '.') : 'No bar items on the sheet yet.'));
       return;
     }
     const firstOf = {};
@@ -1557,7 +1564,7 @@
       const r = barGroupRow(rows);
       if (bkey(name) === bkey(S.barSel)) r.classList.add('sel');
       // A search that fits only one year or variety opens that one.
-      const hits = terms.length ? rows.filter((i) => terms.every((t) => barHay(i).includes(t))) : [];
+      const hits = terms.length || S.barType ? rows.filter(fits) : [];
       r.addEventListener('click', () => pickBar(name, rows.length > 1 && hits.length === 1 ? barVer(hits[0]) : null));
       const ch = /[a-z]/i.test(name[0]) ? name[0].toUpperCase() : '#';
       if (!(ch in firstOf)) firstOf[ch] = r;
@@ -1580,6 +1587,7 @@
     if (document.activeElement === $('barSearch')) $('barSearch').blur();
     renderBar();
   }
+  $('barType').addEventListener('click', () => openBarPick({ title: 'Show', sub: '', names: barUsed('type'), none: NO_TYPE, all: 'All types', now: S.barType, pick: (v) => { S.barType = v; $('barList').scrollTop = 0; renderBar(); } }));
   $('barSearch').addEventListener('input', (e) => { touch(); S.barQ = e.target.value; $('barList').scrollTop = 0; renderBar(); });
   $('barSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
   $('barSearchClear').addEventListener('click', () => { touch(); S.barQ = ''; $('barSearch').value = ''; renderBar(); });
@@ -1777,7 +1785,6 @@
   /* Bar: inventory management. Add items, set counts and details, add a year or variety, remove (the row is deleted). */
   const BI = { filter: 'all', type: '', q: '', sel: '', ver: '', of: null, mode: 'none', count: 0, base: 0, kind: '', country: '', was: {}, msg: '', bad: false, removed: null };
   const BI_EMPTY_TEXT = $('biEmpty').querySelector('p').textContent;
-  const NO_TYPE = 'No type';
   const biItem = () => (BI.mode === 'edit' ? findBar(BI.sel, BI.ver) : null);
   const oneSpace = (t) => t.replace(/\s+/g, ' ').trim();
   function openBarInv() {

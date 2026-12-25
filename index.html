@@ -131,9 +131,10 @@
 
     <section id="barLeft" class="left bar-left" aria-label="Bar items" hidden>
       <div class="bar-searchrow">
-        <input id="barSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search the bar" aria-label="Search bar items">
+        <input id="barSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Name or type" aria-label="Search bar items by name or type">
         <button type="button" id="barSearchClear" class="ghost" hidden>Clear</button>
       </div>
+      <button type="button" id="barType" class="country-pick bar-type" hidden></button>
       <div class="bar-listwrap">
         <div id="barList" class="results bar-list" role="list"></div>
         <div id="barLetters" class="letters" aria-label="Jump to letter"></div>
@@ -186,7 +187,7 @@
       </div>
       <div id="barEmpty" class="view message">
         <div class="framed"><h1>Pick a bar item</h1></div>
-        <p>Search or scroll the list on the left. Counts are in bottles: 1.5 is one full bottle and one half full.</p>
+        <p>Type its name, pick a type, or scroll the list on the left. Counts are in bottles: 1.5 is one full bottle and one half full.</p>
       </div>
     </section>
   </main>
