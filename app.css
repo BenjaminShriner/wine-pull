@@ -455,3 +455,30 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .new-body .hint{margin:12px 0 0}
 .inv-form .room-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .inv-form .room-chips .fchip{flex:none}
+
+/* Bar items: year or variety, type, country, location, price and notes */
+.bi-pair{display:flex;gap:14px;align-items:flex-start}
+.bi-pair .field{flex:1;min-width:0}
+.bi-pair .country-pick{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bi-name .field:last-child{flex:none;width:250px}
+#barFound .chip-room{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#barFound .about{flex:none}
+/* Several years or varieties: their buttons get the full width, and the rest is a little smaller so everything fits. */
+#barFound.many{gap:12px}
+#barFound.many .winename{font-size:32px}
+#barFound.many .wineprice{font-size:30px}
+#barFound.many .count{font-size:84px}
+#barFound .vins{flex:none;margin:0;gap:8px;max-height:124px;overflow-y:auto}
+#barFound .vins.dense{max-height:140px}
+#barFound .dense .vin{flex-direction:row;align-items:baseline;gap:8px;min-width:0;min-height:42px;padding:8px 12px}
+#barFound .dense .vin b{font-size:17px}
+#barFound .priceline .winemeta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-list .rname small.vers{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#barFound.many .strip{height:50px;font-size:18px}
+#barFound.many .bar-actions{gap:12px;padding-bottom:6px}
+#barFound.many .bar-big{min-height:0;font-size:30px;gap:4px}
+#barFound.many .bottom{height:60px}
+#barFound .ghost[disabled]{opacity:.45}
+#biStepper{gap:8px}
+#biStepper .step{padding:0 12px;min-width:58px}
+#biStepper .step-value{min-width:104px;font-size:32px}
