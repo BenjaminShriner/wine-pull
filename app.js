@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '16 · Dec 24';
+  const APP_VERSION = '17 · Dec 24';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -25,15 +25,21 @@
   // Shown only until a manager connects the tablet to the sheet.
   const H = (a, b) => [['Spring count', String(a)], ['Fall count', String(b)]];
   const DEMO_WINES = [
-    { bin: '101', name: 'Demo Cabernet Sauvignon 2021', country: 'United States', price: 68, onHand: 6, par: '', history: H(8, 6) },
-    { bin: '102', name: 'Demo Chardonnay 2022', country: 'France', price: 54, onHand: 4, par: '', history: H(5, 4), notes: 'Two bottles are in the walk-in for the Saturday party.' },
-    { bin: '103', name: 'Demo Pinot Noir 2020', country: 'United States', price: 72, onHand: 2, par: '', history: H(3, 2) },
-    { bin: '104', name: 'Demo Bordeaux Blend 2016', country: 'France', price: 140, onHand: 1, par: '', history: H(2, 1) },
+    { bin: '101', name: 'Demo Cabernet Sauvignon 2021', country: 'United States', region: 'Napa Valley', section: 'California', price: 68, onHand: 6, par: '', history: H(8, 6) },
+    { bin: '102', name: 'Demo Chardonnay 2022', country: 'France', region: 'Burgundy', section: 'White > France', price: 54, onHand: 4, par: '', history: H(5, 4), notes: 'Two bottles are in the walk-in for the Saturday party.' },
+    { bin: '103', name: 'Demo Pinot Noir 2020', country: 'United States', region: 'Willamette Valley', section: 'Oregon', price: 72, onHand: 2, par: '', history: H(3, 2) },
+    { bin: '104', name: 'Demo Bordeaux Blend 2016', country: 'France', region: 'Bordeaux', section: 'Red > France', price: 140, onHand: 1, par: '', history: H(2, 1) },
     { bin: '105', name: 'Demo Barolo 2015', country: 'Italy', price: 125, onHand: 0, par: '', history: H(1, 0), notes: 'On order. Due back in January.' },
-    { bin: '106', name: 'Demo Sauvignon Blanc 2023', country: 'New Zealand', price: 42, onHand: 9, par: '', history: H(6, 9) },
-    { bin: '107', vin: '2019', name: 'Demo Rioja Reserva 2019', country: 'Spain', price: 85, onHand: 2, par: '', history: H(3, 2) },
-    { bin: '107', vin: '2021', name: 'Demo Rioja Reserva 2021', country: 'Spain', price: 74, onHand: 6, par: '', history: H(0, 6) }
+    { bin: '106', name: 'Demo Sauvignon Blanc 2023', country: 'New Zealand', region: 'Marlborough', section: 'White > New Zealand', price: 42, onHand: 9, par: '', history: H(6, 9) },
+    { bin: '107', vin: '2019', name: 'Demo Rioja Reserva 2019', country: 'Spain', region: 'Rioja', section: 'Red > Spain', price: 85, onHand: 2, par: '', history: H(3, 2) },
+    { bin: '107', vin: '2021', name: 'Demo Rioja Reserva 2021', country: 'Spain', region: 'Rioja', section: 'Red > Spain', price: 74, onHand: 6, par: '', history: H(0, 6) }
   ];
+
+  // Made-up menu sections for the demo: [kind of wine, place, section, country]. The real ones come from the sheet's script.
+  const DEMO_SECTIONS = [['Sparkling', 'France', 'Sparkling > France', 'France'], ['Sparkling', 'Italy', 'Sparkling > Italy', 'Italy'],
+    ['White', 'France', 'White > France', 'France'], ['White', 'New Zealand', 'White > New Zealand', 'New Zealand'],
+    ['Red', 'France', 'Red > France', 'France'], ['Red', 'Spain', 'Red > Spain', 'Spain'], ['Red', 'California', 'California', 'United States'], ['Red', 'Oregon', 'Oregon', 'United States'],
+    ['Dessert', '', 'Dessert', '']];
 
   const demoWines = () => DEMO_WINES.map((w) => Object.assign({ vin: vintageOf(w.name) }, w));
 
@@ -84,9 +90,9 @@
   })();
   if (!Array.isArray(S.wines)) S.wines = connected() ? [] : demoWines();
   if (!S.bar || typeof S.bar !== 'object') S.bar = connected() ? { live: false } : demoBar();
-  if (!connected() && load('demoVer', 0) !== 8) {
+  if (!connected() && load('demoVer', 0) !== 9) {
     S.wines = demoWines(); save('wines', S.wines);
-    S.bar = demoBar(); save('bar', S.bar); save('demoVer', 8);
+    S.bar = demoBar(); save('bar', S.bar); save('demoVer', 9);
   }
 
   /* ---------- Scale the 1340×800 stage to the screen ---------- */
@@ -132,7 +138,16 @@
   }
   // A waiting change names its number and year. Changes saved before version 14 have no year:
   // they belong to the number's first row, as the sheet's script treats them.
-  const sameRow = (op, w) => op.bin === w.bin && (op.vin != null ? op.vin === vinOf(w) : rowsFor(op.bin)[0] === w);
+  // The year in a name can be corrected on the menu or in the sheet while a change waits here. If the
+  // number had one row then (op.only) and has one now, the change still belongs to it.
+  function sameRow(op, w) {
+    if (op.bin !== w.bin) return false;
+    if (op.vin == null) return rowsFor(op.bin)[0] === w;
+    if (op.vin === vinOf(w)) return true;
+    return !!op.only && op.type !== 'add' && op.type !== 'restore' && rowsFor(op.bin).length === 1 &&
+      !S.queue.some((o) => o.bin === op.bin && (o.type === 'add' || o.type === 'remove'));
+  }
+  const onlyRow = (bin) => (rowsFor(bin).length === 1 ? { only: true } : {});
   // The count shown = the sheet's count with this tablet's waiting changes applied in order.
   function countOf(w) {
     let v = Number(w.onHand) || 0;
@@ -149,19 +164,22 @@
     for (const op of S.queue) {
       if (op.list === 'bar') continue;
       if (op.type === 'add' && !findWine(op.bin, op.vin)) {
-        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', price: op.price || '', notes: op.note || '', onHand: 0, par: '', history: [], pending: true });
+        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', region: op.region || '', section: op.section || '', price: op.price || '', notes: op.note || '', onHand: 0, par: '', history: [], pending: true });
       } else if (op.type === 'edit') {
         const w = S.wines.find((x) => sameRow(op, x));
         if (!w) continue;
         if (op.name != null) { w.name = op.name; if (op.newVin != null) w.vin = op.newVin; }
         if (op.room != null) w.room = op.room;
         if (op.country != null) w.country = op.country;
-        if (op.price != null) w.price = op.price;
+        if (op.region != null) w.region = op.region;
+        if (op.section != null) w.section = op.section;
+        if (op.price != null) { w.price = op.price; w.priceCheck = false; }
+        if (op.priceOk) w.priceCheck = false;
         if (op.note != null) w.notes = op.note;
       } else if (op.type === 'remove') {
         S.wines = S.wines.filter((w) => !sameRow(op, w));
       } else if (op.type === 'restore' && !findWine(op.bin, op.vin)) {
-        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', price: op.price || '', notes: op.notes || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [], pending: true });
+        S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', region: op.region || '', section: op.section || '', price: op.price || '', notes: op.notes || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [], pending: true });
       }
     }
   }
@@ -406,7 +424,7 @@
   function act(w, delta, verb) {
     if (!w) return;
     if (connected()) {
-      S.queue.push({ id: uid(), bin: w.bin, vin: vinOf(w), name: w.name, delta, verb, at: Date.now() });
+      S.queue.push(Object.assign({ id: uid(), bin: w.bin, vin: vinOf(w), name: w.name, delta, verb, at: Date.now() }, onlyRow(w.bin)));
       save('queue', S.queue);
       scheduleSync(250);
     } else {
@@ -448,7 +466,7 @@
       if (!findWine(l.bin, l.vin)) { queueOrApply(Object.assign({ type: 'restore', verb: 'Brought back' }, l.snap)); S.vin = l.vin; }
       S.last = null; render(); return;
     }
-    act(findWine(l.bin, l.vin == null ? null : l.vin), -l.delta, l.delta < 0 ? 'Undo pull' : 'Undo return');
+    act(findWine(l.bin, l.vin == null ? null : l.vin) || (rowsFor(l.bin).length === 1 ? findWine(l.bin) : null), -l.delta, l.delta < 0 ? 'Undo pull' : 'Undo return');
     S.last = null;
     render();
   });
@@ -462,7 +480,7 @@
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
     ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay', 'yearOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
-    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('countryOverlay'); closeOverlay('invOverlay'); }
+    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('countryOverlay'); closeOverlay('sectionOverlay'); closeOverlay('invOverlay'); }
     if (!$('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('barPadOverlay'); closeOverlay('barInvOverlay'); }
     if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
@@ -477,7 +495,7 @@
   }, 5000);
 
   /* ---------- Overlays ---------- */
-  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay', 'countryOverlay', 'yearOverlay',
+  const OVERLAYS = ['searchOverlay', 'aboutOverlay', 'pinOverlay', 'settingsOverlay', 'menuOverlay', 'lowOverlay', 'soldOverlay', 'invOverlay', 'countOverlay', 'countryOverlay', 'sectionOverlay', 'yearOverlay',
     'barLowOverlay', 'barSoldOverlay', 'barInvOverlay', 'barPadOverlay'];
   const anyOverlay = () => OVERLAYS.some((id) => !$(id).hidden);
   function openOverlay(id) { $(id).hidden = false; }
@@ -594,7 +612,7 @@
   function refreshPanels() {
     if (!$('lowOverlay').hidden) renderLow();
     if (!$('soldOverlay').hidden) renderSold();
-    if (!$('invOverlay').hidden) { renderInvList(); refreshInvForm(); }
+    if (!$('invOverlay').hidden) { reselect(); renderInvList(); refreshInvForm(); }
     if (!$('barLowOverlay').hidden) renderBarLow();
     if (!$('barSoldOverlay').hidden) renderBarSold();
     if (!$('barInvOverlay').hidden) { renderBiList(); refreshBiForm(); }
@@ -607,13 +625,19 @@
     $('invKicker').textContent = kickerOf(w);
     const c = countOf(w);
     if (INV.count === INV.base && c !== INV.base) { INV.base = c; INV.count = c; drawCount(); }
-    // A note changed elsewhere shows here, unless someone is typing a new one.
-    // So does a country, unless someone has just picked another.
+    // What was changed elsewhere (on the menu, in the sheet, on another tablet) shows here, box by box,
+    // unless someone is changing that box right now.
+    for (const [id, f] of [['invName', 'name'], ['invRoom', 'room'], ['invRegion', 'region']]) {
+      const now = w[f] || '';
+      if (now !== INV.was[f] && $(id).value === INV.was[f]) { $(id).value = now; INV.was[f] = now; if (f === 'room') drawRooms(); }
+    }
+    if ((w.section || '') !== INV.was.section && INV.section === INV.was.section) INV.section = INV.was.section = w.section || '';
     if ((w.country || '') !== INV.pickBase && INV.pick === INV.pickBase) INV.pick = INV.pickBase = w.country || '';
     drawCountry();
     // And a price, unless someone is typing one.
     if (priceField(w) !== INV.priceBase && $('invPrice').value === INV.priceBase) $('invPrice').value = INV.priceBase = priceField(w);
     $('invPrice').disabled = priceBlocked();
+    drawSection();
     const n = w.notes || '';
     if (n !== INV.noteBase && cleanNote($('invNote').value) === cleanNote(INV.noteBase)) { INV.noteBase = n; $('invNote').value = n; }
   }
@@ -764,6 +788,8 @@
     if (S.problem) { invNotice(S.problem, true); clearProblem(); }
     $('invItems').scrollTop = 0;
   }
+  // In stock, but without the price or section the menu needs.
+  const notOnMenu = (w) => countOf(w) > 0 && !!menuMissing(w.price, w.section);
   function renderInvList() {
     const t = totals();
     $('invSub').textContent = t.all + ' wines · ' + t.bottles + ' bottles on hand · ' + t.out + ' out of stock' +
@@ -771,6 +797,8 @@
     const rooms = roomsOf();
     const opts = [['all', 'All'], ['in', 'In stock'], ['low', '1 or less']];
     if (S.wines.some((w) => w.notes)) opts.push(['notes', 'Has a note']);
+    if (!sectionBlocked() && S.wines.some(notOnMenu)) opts.push(['menu', 'Missing for menu']);
+    if (S.wines.some((w) => w.priceCheck)) opts.push(['check', 'Check price']);
     opts.push(...rooms.map((r) => ['room:' + r, r]));
     if (rooms.length) opts.push(['noroom', 'No room']);
     if (!opts.some(([k]) => k === INV.filter)) INV.filter = 'all';
@@ -788,6 +816,8 @@
       if (INV.filter === 'low' && c > 1) return false;
       if (INV.filter === 'noroom' && w.room) return false;
       if (INV.filter === 'notes' && !w.notes) return false;
+      if (INV.filter === 'check' && !w.priceCheck) return false;
+      if (INV.filter === 'menu' && !notOnMenu(w)) return false;
       if (INV.country && (w.country || NO_COUNTRY) !== INV.country) return false;
       if (INV.filter.startsWith('room:') && w.room !== INV.filter.slice(5)) return false;
       const hay = (w.bin + ' ' + w.name + ' ' + (w.room || '') + ' ' + (w.country || '') + ' ' + (w.notes || '')).toLowerCase();
@@ -802,9 +832,16 @@
       box.append(r);
     }
   }
+  // The open wine's year was corrected on the menu or in the sheet: stay on the same wine.
+  function reselect() {
+    if (INV.mode !== 'edit' || !INV.sel || findKey(INV.sel) || !INV.only) return;
+    const rows = rowsFor(INV.sel.split('|')[0]);
+    if (rows.length === 1) INV.sel = rowKey(rows[0]);
+  }
   function setInvMsg(t, bad) { const m = $('invMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); }
   function invNotice(t, bad) {
     if ($('invOverlay').hidden) return;
+    reselect();
     if (INV.mode === 'edit' && !findKey(INV.sel)) { INV.mode = 'none'; INV.sel = null; showForm(); }
     if (!$('invForm').hidden) setInvMsg(t, bad); else $('invEmpty').querySelector('p').textContent = t;
   }
@@ -825,6 +862,12 @@
     $('invMore').hidden = adding;
     $('invName').value = adding ? (yearOf ? yearOf.name : '') : w.name;
     $('invRoom').value = adding ? (yearOf ? yearOf.room || '' : '') : (w.room || '');
+    INV.only = !adding && rowsFor(w.bin).length === 1;
+    $('invRegion').value = adding ? (yearOf ? yearOf.region || '' : '') : (w.region || '');
+    $('invRegion').disabled = regionBlocked();
+    INV.section = adding ? (yearOf ? yearOf.section || '' : '') : (w.section || '');
+    INV.was = adding ? {} : { name: w.name, room: w.room || '', region: w.region || '', section: INV.section };
+    drawRegions();
     INV.priceBase = adding ? '' : priceField(w);
     $('invPrice').value = INV.priceBase;
     $('invPrice').disabled = priceBlocked();
@@ -845,16 +888,16 @@
     $('invRemove').hidden = adding;
     $('invConfirm').hidden = true; $('invActions').hidden = false;
     if (adding) { $('invNum').value = INV.num || ''; checkNum(); }
-    drawRooms(); drawCount();
+    drawRooms(); drawCount(); drawSection();
     setInvMsg(INV.msg, INV.bad); INV.msg = ''; INV.bad = false;
   }
   function drawCount() {
     const out = $('invCount'); out.textContent = String(INV.count);
     const changed = INV.mode === 'edit' && INV.count !== INV.base;
     out.classList.toggle('changed', changed);
-    $('invCountNote').textContent = INV.mode === 'add' ? 'How many bottles are going on the rack now.'
-      : changed ? 'Was ' + INV.base + '. Saving makes Current Inventory ' + INV.count + '.'
-      : 'For after a count or a delivery. Pulls and returns stay on the main screen.';
+    $('invCountNote').textContent = changed ? 'Was ' + INV.base + '. Saving makes Current Inventory ' + INV.count + '.' : '';
+    $('invCountNote').hidden = !changed;
+    drawMenuNote();
   }
   function drawRooms() {
     const box = $('invRooms'); box.textContent = '';
@@ -894,13 +937,109 @@
       c.addEventListener('click', () => {
         touch(); closeOverlay('countryOverlay');
         if (countryFor === 'filter') { INV.country = value; renderInvList(); $('invItems').scrollTop = 0; }
-        else { INV.pick = value === NO_COUNTRY ? '' : value; drawCountry(); }
+        else { INV.pick = value === NO_COUNTRY ? '' : value; drawCountry(); drawRegions(); }
       });
       box.append(c);
     }
     openOverlay('countryOverlay');
   }
   $('invCountry').addEventListener('click', () => openCountries('wine'));
+
+  /* Menu section: where the wine goes on the printed menu. Picked in plain words: the kind of wine, then
+     the place. The sheet keeps the menu's own heading. The list comes from the sheet's script. */
+  const regionBlocked = () => connected() && !(S.meta && S.meta.canRegion);
+  const sectionBlocked = () => connected() && !(S.meta && S.meta.canSection);
+  const sectionList = () => (connected() ? (S.meta && S.meta.sections) || [] : DEMO_SECTIONS);
+  // "Pinot Noir > Italy" is not in the list yet, but the list has other "Pinot Noir > ..." sections.
+  function sectionInfo(section) {
+    const list = sectionList();
+    const hit = list.find((s) => s[2] === section);
+    if (hit) return { kind: hit[0], place: hit[1] };
+    const f = section.split(' > ');
+    const kin = f.length === 2 && list.find((s) => s[2].startsWith(f[0] + ' > '));
+    return kin ? { kind: kin[0], place: f[1] } : { kind: section, place: '' };
+  }
+  function drawSection() {
+    const b = $('invSection'); const i = INV.section ? sectionInfo(INV.section) : null;
+    b.textContent = i ? [i.kind, i.place].filter(Boolean).join(' · ') : 'Pick a section';
+    b.classList.toggle('none', !i);
+    b.disabled = sectionBlocked();
+    drawMenuNote();
+  }
+  // What the menu still needs: a wine goes on when it is in stock and has a price and a section.
+  const menuMissing = (price, section) => [price ? '' : 'a price', section ? '' : 'a menu section'].filter(Boolean).join(' and ');
+  function drawMenuNote() {
+    const m = $('invMenuNote');
+    if (INV.mode === 'none') return;
+    const w = INV.mode === 'edit' ? findKey(INV.sel) : null;
+    $('invPriceCheck').hidden = !(w && w.priceCheck && !priceBlocked());
+    const need = menuMissing(readPrice($('invPrice').value), INV.section);
+    m.classList.toggle('need', !sectionBlocked() && !!need);
+    m.textContent = sectionBlocked() ? 'Needs a Menu Section column in the sheet.' : need ? 'For the menu, add ' + need + '.'
+      : INV.count > 0 ? 'Ready for the menu.' : 'Off the menu while it is out.';
+  }
+  function sectionButtons(list, current, onPick) {
+    const box = $('sectionList'); box.textContent = '';
+    for (const [value, label, cls] of list) {
+      const c = el('button', 'country' + (cls ? ' ' + cls : ''), label); c.type = 'button'; c.setAttribute('aria-pressed', String(value === current));
+      c.addEventListener('click', () => { touch(); onPick(value); });
+      box.append(c);
+    }
+    box.scrollTop = 0;
+  }
+  function openSection() {
+    touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const list = sectionList(); const now = INV.section ? sectionInfo(INV.section).kind : 'No section';
+    const kinds = [...new Set(list.map((s) => s[0]))];
+    if (INV.section && !kinds.includes(now)) kinds.push(now);
+    $('sectionTitle').textContent = 'What kind of wine is it?';
+    $('sectionSub').textContent = $('invName').value.trim() || 'New wine';
+    $('sectionBack').hidden = true;
+    sectionButtons(kinds.map((k) => [k, k]).concat([['No section', 'Not on the menu']]), now, (kind) => {
+      if (kind === 'No section') return setSection('', '');
+      const places = list.filter((s) => s[0] === kind);
+      if (!places.length) return closeOverlay('sectionOverlay'); // a section the list does not know: left as it is
+      if (places.length === 1 && !places[0][1]) return setSection(places[0][2], '');
+      const home = places.filter((s) => s[1] === INV.pick);
+      if (INV.pick && home.length) return setSection(home[0][2], '');
+      openPlaces(kind, places);
+    });
+    openOverlay('sectionOverlay');
+  }
+  function openPlaces(kind, places) {
+    const parent = (places.find((s) => s[2].includes(' > ')) || ['', '', ''])[2].split(' > ')[0];
+    // The wine's own places first. A country this kind does not have yet gets its own heading on the menu.
+    const own = places.filter((s) => INV.pick && s[3] === INV.pick);
+    const rest = places.filter((s) => !own.includes(s));
+    const fresh = parent && INV.pick && INV.pick !== 'United States' ? [[parent + ' > ' + INV.pick, INV.pick + ' (new heading)', INV.pick]] : [];
+    const opts = own.map((s) => [s[2], s[1], s[3], 'own']).concat(fresh, rest.map((s) => [s[2], s[1], s[3]]));
+    $('sectionTitle').textContent = kind + ': where from?';
+    $('sectionBack').hidden = false;
+    sectionButtons(opts.map((o) => [o[0], o[1], o[3]]), INV.section, (section) => setSection(section, (opts.find((o) => o[0] === section) || [])[2]));
+  }
+  function setSection(section, country) {
+    INV.section = section;
+    if (country && !INV.pick && !countryBlocked()) { INV.pick = country; drawCountry(); drawRegions(); }
+    closeOverlay('sectionOverlay'); drawSection();
+  }
+  $('invSection').addEventListener('click', openSection);
+  $('sectionBack').addEventListener('click', openSection);
+  $('invPrice').addEventListener('input', drawMenuNote);
+  // A yellow Price cell in the sheet: the price is from another year. A new price settles it, and so does this button.
+  $('invPriceOk').addEventListener('click', () => {
+    touch();
+    const w = findKey(INV.sel);
+    if (!w || !w.priceCheck) return;
+    queueOrApply({ type: 'edit', bin: w.bin, vin: vinOf(w), verb: 'Changed', priceOk: Number(w.price) });
+    setInvMsg('Price checked. ' + savedWhere());
+  });
+  // Appellations already in use, offered while typing: the picked country's first.
+  function drawRegions() {
+    const dl = $('regionNames'); dl.textContent = '';
+    const mine = S.wines.filter((w) => w.region && (!INV.pick || w.country === INV.pick)).map((w) => w.region);
+    for (const r of [...new Set(mine)].sort((a, b) => a.localeCompare(b))) dl.append(Object.assign(document.createElement('option'), { value: r }));
+  }
   function checkNum() {
     const inp = $('invNum');
     const v = inp.value.replace(/\D/g, '').slice(0, 5);
@@ -987,14 +1126,14 @@
     $('invConfirmText').textContent = 'Remove ' + w.name + ' (bottle ' + w.bin + ') from the list? Its row stays in the sheet with OLD in front of the number' +
       (others ? '. The other ' + (others === 1 ? 'year' : others + ' years') + ' of bottle ' + w.bin + ' stay on the list.' : ', so ' + w.bin + ' can be used for another wine.') +
       (c > 0 ? ' The count still shows ' + c + (c === 1 ? ' bottle.' : ' bottles.') : '');
-    $('invActions').hidden = true; $('invConfirm').hidden = false; setInvMsg('');
+    $('invActions').hidden = true; $('invMore').hidden = true; $('invConfirm').hidden = false; setInvMsg('');
   });
-  $('invRemoveNo').addEventListener('click', () => { touch(); $('invConfirm').hidden = true; $('invActions').hidden = false; });
+  $('invRemoveNo').addEventListener('click', () => { touch(); $('invConfirm').hidden = true; $('invActions').hidden = false; $('invMore').hidden = false; });
   $('invRemoveYes').addEventListener('click', () => {
     touch();
     const w = findKey(INV.sel);
     if (!w) return;
-    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', country: w.country || '', price: w.price || '', notes: w.notes || '', onHand: countOf(w), history: w.history || [] };
+    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', country: w.country || '', region: w.region || '', section: w.section || '', price: w.price || '', notes: w.notes || '', onHand: countOf(w), history: w.history || [] };
     queueOrApply({ type: 'remove', bin: w.bin, vin: vinOf(w), verb: 'Removed' });
     INV.mode = 'none'; INV.sel = null; INV.removed = snap;
     showForm(); renderInvList(); showRemoved();
@@ -1017,17 +1156,17 @@
   const notesBlocked = () => connected() && !(S.meta && S.meta.canNotes);
   function queueOrApply(op) {
     if (connected()) {
-      S.queue.push(Object.assign({ id: uid(), at: Date.now() }, op));
+      S.queue.push(Object.assign({ id: uid(), at: Date.now() }, op.type === 'edit' || op.type === 'set' || op.type === 'remove' ? onlyRow(op.bin) : {}, op));
       overlayPending(); save('queue', S.queue); save('wines', S.wines);
       scheduleSync(250);
     } else if (op.type === 'add') {
-      S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', price: op.price || '', notes: op.note || '', onHand: op.value, par: '', history: [] });
+      S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', region: op.region || '', section: op.section || '', price: op.price || '', notes: op.note || '', onHand: op.value, par: '', history: [] });
       save('wines', S.wines);
     } else if (op.type === 'remove') {
       S.wines = S.wines.filter((w) => !sameRow(op, w));
       save('wines', S.wines);
     } else if (op.type === 'restore') {
-      if (!findWine(op.bin, op.vin)) S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', price: op.price || '', notes: op.notes || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [] });
+      if (!findWine(op.bin, op.vin)) S.wines.push({ bin: op.bin, vin: op.vin || '', name: op.name, room: op.room || '', country: op.country || '', region: op.region || '', section: op.section || '', price: op.price || '', notes: op.notes || '', onHand: Number(op.onHand) || 0, par: '', history: op.history || [] });
       save('wines', S.wines);
     } else {
       const w = S.wines.find((x) => sameRow(op, x));
@@ -1036,7 +1175,10 @@
       if (op.name != null) { w.name = op.name; if (op.newVin != null) w.vin = op.newVin; }
       if (op.room != null) w.room = op.room;
       if (op.country != null) w.country = op.country;
-      if (op.price != null) w.price = op.price;
+      if (op.region != null) w.region = op.region;
+      if (op.section != null) w.section = op.section;
+      if (op.price != null) { w.price = op.price; w.priceCheck = false; }
+      if (op.priceOk) w.priceCheck = false;
       if (op.note != null) w.notes = op.note;
       save('wines', S.wines);
     }
@@ -1048,6 +1190,8 @@
     const name = $('invName').value.replace(/\s+/g, ' ').trim();
     const room = $('invRoom').value.replace(/\s+/g, ' ').trim();
     const country = countryBlocked() ? '' : INV.pick;
+    const region = regionBlocked() ? '' : $('invRegion').value.replace(/\s+/g, ' ').trim();
+    const section = sectionBlocked() ? '' : INV.section;
     const price = priceBlocked() ? '' : readPrice($('invPrice').value);
     if (price === null) { setInvMsg('Type the price as a number, like 95 or 62.50.', true); return; }
     const note = notesBlocked() ? '' : cleanNote($('invNote').value);
@@ -1059,7 +1203,7 @@
       const same = findWine(bin, vin);
       if (same) { setInvMsg('Bottle ' + bin + ' already has ' + (vin ? 'a ' + vin + ' row' : 'a row with no year') + ': ' + same.name + '. Put the new year in the name.', true); return; }
       const sibs = rowsFor(bin).length;
-      queueOrApply(Object.assign({ type: 'add', bin, vin, name, room, value: INV.count, verb: 'Added' }, country ? { country } : {}, price ? { price } : {}, note ? { note } : {}));
+      queueOrApply(Object.assign({ type: 'add', bin, vin, name, room, value: INV.count, verb: 'Added' }, country ? { country } : {}, region ? { region } : {}, section ? { section } : {}, price ? { price } : {}, note ? { note } : {}));
       INV.mode = 'edit'; INV.sel = bin + '|' + vin; INV.yearOf = null;
       INV.msg = (sibs ? 'Added ' + yearLabel(vin) + ' of bottle ' + bin + ': staff now pick the year when they pull it. ' : 'Added ' + name + ' as bottle ' + bin + '. ') + savedWhere();
       showForm(); renderInvList();
@@ -1081,12 +1225,17 @@
       edit.room = room;
     }
     if (!countryBlocked() && country !== (w.country || '')) edit.country = country;
+    if (!regionBlocked() && region !== (w.region || '')) edit.region = region;
+    if (!sectionBlocked() && section !== (w.section || '')) edit.section = section;
     if (!priceBlocked() && price !== (Number(w.price) || '')) edit.price = price;
     if (!notesBlocked() && note !== cleanNote(w.notes)) edit.note = note;
     const countChanged = INV.count !== countOf(w);
     if (!Object.keys(edit).length && !countChanged) { setInvMsg('Nothing changed.', false); return; }
     const oldVin = vinOf(w); const nowVin = edit.newVin != null ? edit.newVin : oldVin;
-    if (Object.keys(edit).length) queueOrApply(Object.assign({ type: 'edit', bin: w.bin, vin: oldVin, verb: 'Changed' }, edit));
+    // What each changed box said before: the script keeps the sheet's value if it changed in the meantime.
+    const from = {};
+    for (const [k, f] of [['name', 'name'], ['room', 'room'], ['country', 'country'], ['region', 'region'], ['section', 'section'], ['price', 'price'], ['note', 'notes']]) if (edit[k] != null) from[k] = w[f] == null ? '' : w[f];
+    if (Object.keys(edit).length) queueOrApply(Object.assign({ from, type: 'edit', bin: w.bin, vin: oldVin, verb: 'Changed' }, edit));
     if (countChanged) queueOrApply({ type: 'set', bin: w.bin, vin: nowVin, value: INV.count, verb: 'Count set' });
     INV.sel = w.bin + '|' + nowVin;
     INV.msg = 'Saved. ' + savedWhere();
@@ -1122,7 +1271,7 @@
     const w = findKey(yearToRemove);
     closeOverlay('yearOverlay');
     if (!w) return;
-    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', country: w.country || '', price: w.price || '', notes: w.notes || '', onHand: countOf(w), history: w.history || [] };
+    const snap = { bin: w.bin, vin: vinOf(w), name: w.name, room: w.room || '', country: w.country || '', region: w.region || '', section: w.section || '', price: w.price || '', notes: w.notes || '', onHand: countOf(w), history: w.history || [] };
     S.vin = null;
     S.last = { kind: 'remove', bin: w.bin, vin: vinOf(w), snap, time: timeNow() };
     queueOrApply({ type: 'remove', bin: w.bin, vin: vinOf(w), verb: 'Removed' });
@@ -1752,7 +1901,7 @@
     const m = /^([A-Z]+):\s*/.exec(msg);
     const e = new Error(m ? msg.slice(m[0].length) : msg); e.code = m ? m[1] : ''; throw e;
   }
-  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false, canNotes: !!res.canNotes, canCountry: !!res.canCountry, canPrice: !!res.canPrice, vinCol: !!res.vinCol });
+  const metaFrom = (res) => ({ name: res.name || 'the sheet', sheet: res.sheet, column: res.column, retired: res.retired || 0, dupes: res.dupes || [], canRoom: res.canRoom !== false, canNotes: !!res.canNotes, canCountry: !!res.canCountry, canPrice: !!res.canPrice, canRegion: !!res.canRegion, canSection: !!res.canSection, sections: Array.isArray(res.sections) ? res.sections : [], vinCol: !!res.vinCol });
   // What goes to the script for each waiting change.
   function wireOp(o) {
     if (o.list === 'bar') {
@@ -1762,9 +1911,10 @@
     }
     const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };
     if (o.vin != null && o.type !== 'add') out.vin = o.vin;
+    if (o.only) out.only = true;
     if (o.type === 'set') Object.assign(out, { type: 'set', value: o.value });
-    else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value }, o.country ? { country: o.country } : {}, o.price ? { price: o.price } : {}, o.note ? { note: o.note } : {});
-    else if (o.type === 'edit') { out.type = 'edit'; if (o.name != null) out.name = o.name; if (o.room != null) out.room = o.room; if (o.country != null) out.country = o.country; if (o.price != null) out.price = o.price; if (o.note != null) out.note = o.note; }
+    else if (o.type === 'add') Object.assign(out, { type: 'add', name: o.name, room: o.room || '', value: o.value }, o.country ? { country: o.country } : {}, o.region ? { region: o.region } : {}, o.section ? { section: o.section } : {}, o.price ? { price: o.price } : {}, o.note ? { note: o.note } : {});
+    else if (o.type === 'edit') { out.type = 'edit'; if (o.name != null) out.name = o.name; if (o.room != null) out.room = o.room; if (o.from) out.from = o.from; if (o.priceOk) out.priceOk = o.priceOk; if (o.country != null) out.country = o.country; if (o.region != null) out.region = o.region; if (o.section != null) out.section = o.section; if (o.price != null) out.price = o.price; if (o.note != null) out.note = o.note; }
     else if (o.type === 'remove') out.type = 'remove';
     else if (o.type === 'restore') Object.assign(out, { type: 'restore', name: o.name });
     else out.delta = o.delta;

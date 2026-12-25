@@ -196,7 +196,7 @@
       <div id="menuWine" class="drawer-section" role="tabpanel" aria-labelledby="menuTabWine">
         <button type="button" id="menuInv" class="drawer-item">
           <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5z"></path><path d="M3 7.5V16.5L12 21l9-4.5V7.5"></path><path d="M12 12v9"></path></svg>
-          <span class="di-text"><b>Inventory management</b><small>Add new wines, count bottles, set rooms and countries</small></span>
+          <span class="di-text"><b>Inventory management</b><small>Add new wines, count bottles, keep the menu up to date</small></span>
           <span id="menuInvLock" class="di-lock" hidden>PIN</span>
         </button>
         <button type="button" id="menuLow" class="drawer-item">
@@ -292,14 +292,20 @@
         <div class="inv-edit">
           <div id="invEmpty" class="view message inv-empty">
             <h1>Pick a wine</h1>
-            <p>Tap a wine on the left to change its count, name, room, country, price or note, or tap Add a wine for a new bottle number.</p>
+            <p>Tap a wine on the left to change its count, name, room, country, price, menu section or note, or tap Add a wine for a new bottle number.</p>
             <div id="invRemoved" class="inv-removed" hidden>
               <span id="invRemovedText"></span>
               <button type="button" id="invUndoRemove" class="undo">Undo</button>
             </div>
           </div>
           <form id="invForm" class="inv-form" autocomplete="off" hidden>
-            <div class="inv-title"><span id="invKicker" class="kicker"></span><h3 id="invHeading"></h3></div>
+            <div class="inv-title"><span id="invKicker" class="kicker"></span><h3 id="invHeading"></h3>
+              <div id="invMore" class="inv-more">
+                <button type="button" id="invShow" class="ghost">Show on main screen</button>
+                <button type="button" id="invAddYear" class="ghost">Add another year</button>
+                <button type="button" id="invRemove" class="ghost danger">Remove</button>
+              </div>
+            </div>
             <div class="num-wine">
               <div id="invNumRow" class="field">
                 <label for="invNum">Bottle number</label>
@@ -319,8 +325,20 @@
                 <span id="invCountryHint" class="hint" hidden>Needs a Country column in the sheet.</span>
               </div>
               <div class="field">
+                <label for="invRegion">Appellation</label>
+                <input id="invRegion" type="text" maxlength="80" list="regionNames" autocomplete="off" spellcheck="false" autocapitalize="words" placeholder="As the menu prints it, like Napa Valley">
+                <datalist id="regionNames"></datalist>
+              </div>
+            </div>
+            <div class="section-notes">
+              <div class="field">
+                <label for="invSection">Menu section</label>
+                <button type="button" id="invSection" class="country-pick"></button>
+                <span id="invMenuNote" class="hint menu-note"></span>
+              </div>
+              <div class="field">
                 <label for="invNote">Notes</label>
-                <textarea id="invNote" rows="2" maxlength="500" autocapitalize="sentences" placeholder="Anything to know about this wine. Saved in the sheet's Notes column."></textarea>
+                <textarea id="invNote" rows="2" maxlength="500" autocapitalize="sentences" placeholder="Anything to know about this wine. Not printed on the menu."></textarea>
                 <span id="invNoteHint" class="hint" hidden></span>
               </div>
             </div>
@@ -348,11 +366,7 @@
                 <button type="submit" id="invSave" class="solid">Save</button>
                 <button type="button" id="invCancel" class="ghost">Cancel</button>
                 <p id="invMsg" class="inv-msg" role="status"></p>
-              </div>
-              <div id="invMore" class="row">
-                <button type="button" id="invShow" class="ghost">Show on main screen</button>
-                <button type="button" id="invAddYear" class="ghost">Add another year</button>
-                <button type="button" id="invRemove" class="ghost danger inv-remove">Remove from list</button>
+                <div id="invPriceCheck" class="price-check" hidden><span>This price is from another year. Type the new one, or:</span><button type="button" id="invPriceOk" class="ghost">Price is right</button></div>
               </div>
             </div>
             <div id="invConfirm" class="inv-confirm" hidden>
@@ -510,6 +524,18 @@
         <button type="button" class="close" data-close="countryOverlay">Close</button>
       </div>
       <div id="countryList" class="countries" role="group" aria-label="Countries"></div>
+    </div>
+  </div>
+
+  <!-- Pick a menu section -->
+  <div id="sectionOverlay" class="overlay" hidden>
+    <div class="sheet country-sheet">
+      <div class="sheet-head">
+        <div><h2 id="sectionTitle"></h2><div id="sectionSub" class="sub"></div></div>
+        <button type="button" id="sectionBack" class="ghost section-back" hidden>Back</button>
+        <button type="button" class="close" data-close="sectionOverlay">Close</button>
+      </div>
+      <div id="sectionList" class="countries" role="group" aria-label="Menu sections"></div>
     </div>
   </div>
 
