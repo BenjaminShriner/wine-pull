@@ -226,8 +226,16 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;display
 
 /* Inventory management */
 .inv-sheet{max-width:1290px;height:100%}
-.inv-sheet .sheet-head .solid{flex:none}
+.inv-sheet .sheet-head .solid{flex:none;min-width:200px}
+.inv-sheet .inv-switch{flex:none;display:flex;height:56px;padding:4px;gap:4px;border:1px solid var(--ghostEdge);border-radius:10px;background:var(--field)}
+.inv-sheet .inv-switch[hidden]{display:none}
+.inv-tab{width:112px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:20px;line-height:1.1}
+.inv-tab small{display:block;font-size:13px;font-weight:700;color:var(--warn)}
+.inv-tab small[hidden]{display:none}
+.inv-tab[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.inv-tab:not([aria-selected=true]):active{background:var(--keyDown)}
 .inv-sheet .sheet-head .close{margin-left:0}
+.inv-sheet .sheet-head .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .inv-body{flex:1;min-height:0;display:grid;grid-template-columns:500px minmax(0,1fr)}
 .inv-list{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--rule)}
 .inv-list input{margin:16px 20px 0;height:56px;border-radius:12px;border:2px solid var(--gold);background:var(--field);color:var(--ink);font:400 20px "Merriweather",Georgia,serif;padding:0 16px}

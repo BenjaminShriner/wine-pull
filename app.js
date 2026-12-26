@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '19 · Dec 25';
+  const APP_VERSION = '20 · Dec 26';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -493,8 +493,7 @@
     if (!$('searchOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('searchOverlay');
     if (!$('aboutOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('aboutOverlay');
     ['menuOverlay', 'lowOverlay', 'soldOverlay', 'barLowOverlay', 'barSoldOverlay', 'yearOverlay'].forEach((id) => { if (!$(id).hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay(id); });
-    if (!$('invOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('countOverlay'); closeOverlay('countryOverlay'); closeOverlay('sectionOverlay'); closeOverlay('newOverlay'); closeOverlay('invOverlay'); }
-    if (!$('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 4) { closeOverlay('barPadOverlay'); closeOverlay('barInvOverlay'); }
+    if ((!$('invOverlay').hidden || !$('barInvOverlay').hidden) && idle > IDLE_CLEAR_MS * 4) ['countOverlay', 'countryOverlay', 'sectionOverlay', 'newOverlay', 'barPadOverlay', 'invOverlay', 'barInvOverlay'].forEach(closeOverlay);
     if (!$('barPadOverlay').hidden && $('barInvOverlay').hidden && idle > IDLE_CLEAR_MS * 2) closeOverlay('barPadOverlay');
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.vin = null; S.last = null; render(); }
@@ -622,14 +621,15 @@
     b.append(el('span', 'rbin', w.bin), nm, countBadge(countOf(w), opts.short));
     return b;
   }
-  function showOnMain(bin, from, vin) { S.bin = bin; S.vin = vin == null ? null : vin; S.last = null; closeOverlay(from); render(); }
+  function showOnMain(bin, from, vin) { S.bin = bin; S.vin = vin == null ? null : vin; S.last = null; closeOverlay(from); switchTab('wine'); render(); }
   function refreshPanels() {
     if (!$('lowOverlay').hidden) renderLow();
     if (!$('soldOverlay').hidden) renderSold();
-    if (!$('invOverlay').hidden) { reselect(); renderInvList(); refreshInvForm(); }
+    if (!$('invOverlay').hidden) { reselect(); renderInvList(); keepClean('wine', refreshInvForm); }
     if (!$('barLowOverlay').hidden) renderBarLow();
     if (!$('barSoldOverlay').hidden) renderBarSold();
-    if (!$('barInvOverlay').hidden) { renderBiList(); refreshBiForm(); }
+    if (!$('barInvOverlay').hidden) { renderBiList(); keepClean('bar', refreshBiForm); }
+    drawInvTabs();
   }
   // After a save reaches the sheet: update the open wine's label, and its count if nobody is changing it.
   function refreshInvForm() {
@@ -698,12 +698,12 @@
   $('menuLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openLow(); });
   $('menuSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openSold(); });
   $('menuInv').addEventListener('click', () => { closeOverlay('menuOverlay'); gateInv(); });
-  $('menuBarInv').addEventListener('click', () => { closeOverlay('menuOverlay'); if (S.settings.pinHash) openPin('unlock', openBarInv, 'manage bar inventory'); else openBarInv(); });
+  $('menuBarInv').addEventListener('click', () => { closeOverlay('menuOverlay'); if (S.settings.pinHash) openPin('unlock', () => startInv('bar'), 'manage bar inventory'); else startInv('bar'); });
   $('menuBarLow').addEventListener('click', () => { closeOverlay('menuOverlay'); openBarLow(); });
   $('menuBarSold').addEventListener('click', () => { closeOverlay('menuOverlay'); openBarSold(); });
   $('missingAdd').addEventListener('click', () => gateInv({ add: S.bin }));
   function gateInv(then) {
-    const go = () => openInventory(then);
+    const go = () => startInv('wine', then);
     if (S.settings.pinHash) openPin('unlock', go, 'manage inventory'); else go();
   }
 
@@ -807,7 +807,7 @@
   function renderInvList() {
     const t = totals();
     $('invSub').textContent = t.all + ' wines · ' + t.bottles + ' bottles on hand · ' + t.out + ' out of stock' +
-      (connected() ? '' : ' · Demo') + (S.settings.pinHash ? '' : ' · Tip: set a manager PIN so only managers open this');
+      (connected() ? '' : ' · Demo') + (S.settings.pinHash ? '' : ' · Tip: set a manager PIN');
     const rooms = roomsOf();
     const opts = [['all', 'All'], ['in', 'In stock'], ['low', '1 or less']];
     if (S.wines.some((w) => w.notes)) opts.push(['notes', 'Has a note']);
@@ -904,6 +904,7 @@
     if (adding) { $('invNum').value = INV.num || ''; checkNum(); }
     drawRooms(); drawCount(); drawSection();
     setInvMsg(INV.msg, INV.bad); INV.msg = ''; INV.bad = false;
+    markClean('wine');
   }
   function drawCount() {
     const out = $('invCount'); out.textContent = String(INV.count);
@@ -1799,7 +1800,7 @@
   function renderBiList() {
     const t = barTotals(); const all = barView(); const types = barUsed('type');
     $('biSub').textContent = t.all + ' items · ' + bfmt(t.bottles) + ' bottles on hand · ' + t.out + ' out' + (connected() ? '' : ' · Demo') +
-      (S.settings.pinHash ? '' : ' · Tip: set a manager PIN so only managers open this');
+      (S.settings.pinHash ? '' : ' · Tip: set a manager PIN');
     const opts = [['all', 'All'], ['in', 'In stock'], ['low', 'Under half'], ['out', 'Out']];
     if (all.some((i) => i.notes)) opts.push(['notes', 'Has a note']);
     if (all.some((i) => i.price) && all.some((i) => !i.price)) opts.push(['noprice', 'No price']);
@@ -1863,6 +1864,7 @@
     ['biVer', 'biType', 'biCountry', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
     drawBiPicks(); drawBiRooms(); drawBiCount(); drawBiName();
     setBiMsg(BI.msg, BI.bad); BI.msg = ''; BI.bad = false;
+    markClean('bar');
   }
   // After a save, or a change made on another tablet or in the sheet: each box follows, unless someone is changing it.
   function refreshBiForm() {
@@ -2048,6 +2050,41 @@
     BI.msg = 'Saved. ' + savedWhere();
     showBiForm(); renderBiList(); render();
   });
+
+  /* Inventory management: one screen with a Wine side and a Bar side. Each side keeps its place, and
+     anything half typed, until the screen is closed. */
+  const SIDES = {
+    wine: { overlay: 'invOverlay', form: 'invForm', open: openInventory, notice: invNotice, state: () => [INV.mode, INV.count, INV.pick, INV.section], clean: '' },
+    bar: { overlay: 'barInvOverlay', form: 'biForm', open: openBarInv, notice: biNotice, state: () => [BI.mode, BI.count, BI.kind, BI.country], clean: '' }
+  };
+  const visited = new Set(); // the sides opened since the screen was opened
+  const formNow = (side) => JSON.stringify([SIDES[side].state(), [...$(SIDES[side].form).querySelectorAll('input,textarea')].map((x) => x.value)]);
+  function markClean(side) { SIDES[side].clean = formNow(side); }
+  const unsaved = (side) => visited.has(side) && !$(SIDES[side].form).hidden && formNow(side) !== SIDES[side].clean;
+  // Fresh details from the sheet are not something a manager typed.
+  function keepClean(side, refresh) { const typed = unsaved(side); refresh(); if (!typed) markClean(side); }
+  function drawInvTabs() {
+    const onBar = !$('barInvOverlay').hidden;
+    if (!onBar && $('invOverlay').hidden) return;
+    const show = onBar || (barLive() && !S.bar.error);
+    document.querySelectorAll('.inv-switch').forEach((box) => { box.hidden = !show; });
+    document.querySelectorAll('.inv-tab').forEach((b) => {
+      const on = (b.dataset.side === 'bar') === onBar;
+      b.setAttribute('aria-selected', String(on));
+      b.querySelector('small').hidden = on || !unsaved(b.dataset.side);
+    });
+  }
+  function startInv(side, then) { visited.clear(); visited.add(side); SIDES[side].open(then); drawInvTabs(); }
+  function switchInv(side) {
+    touch();
+    if (!$(SIDES[side].overlay).hidden) return;
+    closeOverlay(SIDES[side === 'bar' ? 'wine' : 'bar'].overlay);
+    if (!visited.has(side)) { visited.add(side); SIDES[side].open(); drawInvTabs(); return; }
+    openOverlay(SIDES[side].overlay);
+    refreshPanels();
+    if (S.problem) { SIDES[side].notice(S.problem, true); clearProblem(); }
+  }
+  document.querySelectorAll('.inv-tab').forEach((b) => b.addEventListener('click', () => switchInv(b.dataset.side)));
 
   /* ---------- Manager PIN ---------- */
   async function hash(s) {

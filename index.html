@@ -290,6 +290,10 @@
     <div class="sheet inv-sheet">
       <div class="sheet-head">
         <div><h2>Inventory management</h2><div id="invSub" class="sub"></div></div>
+        <div class="inv-switch" role="tablist" aria-label="Wine or bar">
+          <button type="button" class="inv-tab" role="tab" data-side="wine" aria-selected="true">Wine<small hidden>not saved</small></button>
+          <button type="button" class="inv-tab" role="tab" data-side="bar" aria-selected="false">Bar<small hidden>not saved</small></button>
+        </div>
         <button type="button" id="invAddBtn" class="solid">+ Add a wine</button>
         <button type="button" class="close" data-close="invOverlay">Done</button>
       </div>
@@ -440,6 +444,10 @@
     <div class="sheet inv-sheet">
       <div class="sheet-head">
         <div><h2>Bar inventory management</h2><div id="biSub" class="sub"></div></div>
+        <div class="inv-switch" role="tablist" aria-label="Wine or bar">
+          <button type="button" class="inv-tab" role="tab" data-side="wine" aria-selected="false">Wine<small hidden>not saved</small></button>
+          <button type="button" class="inv-tab" role="tab" data-side="bar" aria-selected="true">Bar<small hidden>not saved</small></button>
+        </div>
         <button type="button" id="biAddBtn" class="solid">+ Add an item</button>
         <button type="button" class="close" data-close="barInvOverlay">Done</button>
       </div>
