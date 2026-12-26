@@ -285,6 +285,8 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .menu-note.need{color:var(--warn);font-weight:700}
 .inv-title{display:flex;align-items:center;gap:10px;min-height:44px}
 .inv-title .kicker{flex:1;min-width:0}
+.inv-added{flex:0 1 auto;max-width:66%;padding:9px 14px;border-radius:8px;background:var(--okBg);color:var(--okInk);font-weight:700;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inv-added[hidden]{display:none}
 .inv-more{display:flex;gap:8px;flex:none}
 .inv-more .ghost{height:44px;padding:0 14px;font-size:16px}
 .inv-more[hidden]{display:none}

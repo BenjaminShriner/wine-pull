@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '21 · Dec 26';
+  const APP_VERSION = '22 · Dec 26';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -813,7 +813,7 @@
   }
 
   /* Inventory management: add wines, set counts, names and rooms */
-  const INV = { filter: 'all', country: '', q: '', sel: null, mode: 'none', count: 0, base: 0, num: '', msg: '', bad: false };
+  const INV = { added: '', filter: 'all', country: '', q: '', sel: null, mode: 'none', count: 0, base: 0, num: '', msg: '', bad: false };
   const INV_EMPTY_TEXT = $('invEmpty').querySelector('p').textContent;
   function openInventory(then) {
     INV.filter = 'all'; INV.country = ''; INV.q = ''; $('invSearch').value = '';
@@ -896,6 +896,7 @@
     $('invHeading').textContent = ''; $('invHeading').hidden = true;
     $('invNumMsg').hidden = !adding;
     $('invMore').hidden = adding;
+    $('invAdded').textContent = adding ? INV.added : ''; $('invAdded').hidden = !$('invAdded').textContent;
     $('invName').value = adding ? (yearOf ? yearOf.name : '') : w.name;
     $('invRoom').value = adding ? (yearOf ? yearOf.room || '' : '') : (w.room || '');
     INV.only = !adding && rowsFor(w.bin).length === 1;
@@ -1158,8 +1159,8 @@
     msg.textContent = 'Bottle ' + v + ' is free.'; msg.classList.add('good'); return true;
   }
   function selectWine(key) { touch(); INV.mode = 'edit'; INV.sel = key; INV.removed = null; showRemoved(); showForm(); renderInvList(); }
-  function startAdd(num, yearOf) {
-    INV.mode = 'add'; INV.sel = null; INV.yearOf = yearOf || null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5); INV.removed = null; showRemoved();
+  function startAdd(num, yearOf, added) {
+    INV.mode = 'add'; INV.added = added || ''; INV.sel = null; INV.yearOf = yearOf || null; INV.num = (num || '').replace(/\D/g, '').slice(0, 5); INV.removed = null; showRemoved();
     showForm(); renderInvList();
     setTimeout(() => { const f = $(INV.num && (yearOf || !findWine(INV.num)) ? 'invName' : 'invNum'); if (f) f.focus(); }, 60);
   }
@@ -1252,6 +1253,15 @@
   });
 
   const savedWhere = () => !connected() ? 'Demo only: nothing goes to the sheet.' : navigator.onLine === false ? 'It goes to the sheet when Wi-Fi is back.' : 'Sending it to the sheet now.';
+  // After Add wine or Add item comes a blank page, with a green note on top naming the one just saved.
+  const addedNote = (what, count) => 'Added ' + what + ' · ' + count + (connected() && navigator.onLine === false ? ' · waiting for Wi-Fi' : '');
+  // True for a double tap on Add: the page is still blank. Otherwise the green note goes, as another one is being saved.
+  function doneAdding(form, side, id) {
+    if (form.mode !== 'add' || !form.added) return false;
+    if (!unsaved(side)) return true;
+    form.added = ''; $(id).hidden = true;
+    return false;
+  }
   const roomBlocked = () => connected() && S.meta && S.meta.canRoom === false;
   // Notes save only once the sheet has a Notes column and its script knows about notes.
   const notesBlocked = () => connected() && !(S.meta && S.meta.canNotes);
@@ -1288,6 +1298,7 @@
   $('invForm').addEventListener('submit', (e) => {
     e.preventDefault(); touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (doneAdding(INV, 'wine', 'invAdded')) return;
     const name = $('invName').value.replace(/\s+/g, ' ').trim();
     const room = spelled($('invRoom').value.replace(/\s+/g, ' ').trim(), roomsOf());
     const country = countryBlocked() ? '' : INV.pick;
@@ -1305,6 +1316,7 @@
       if (same) { setInvMsg('Bottle ' + bin + ' already has ' + (vin ? 'a ' + vin + ' row' : 'a row with no year') + ': ' + same.name + '. Put the new year in the name.', true); return; }
       const sibs = rowsFor(bin).length;
       queueOrApply(Object.assign({ type: 'add', bin, vin, name, room, value: INV.count, verb: 'Added' }, country ? { country } : {}, region ? { region } : {}, section ? { section } : {}, price ? { price } : {}, note ? { note } : {}));
+      if (!INV.yearOf) { startAdd('', null, addedNote(bin + ' ' + name, INV.count)); return; } // on to the next wine
       INV.mode = 'edit'; INV.sel = bin + '|' + vin; INV.yearOf = null;
       INV.msg = (sibs ? 'Added ' + yearLabel(vin) + ' of bottle ' + bin + ': staff now pick the year when they pull it. ' : 'Added ' + name + ' as bottle ' + bin + '. ') + savedWhere();
       showForm(); renderInvList();
@@ -1806,7 +1818,7 @@
   }
 
   /* Bar: inventory management. Add items, set counts and details, add a year or variety, remove (the row is deleted). */
-  const BI = { filter: 'all', type: '', q: '', sel: '', ver: '', of: null, mode: 'none', count: 0, base: 0, kind: '', country: '', was: {}, msg: '', bad: false, removed: null };
+  const BI = { filter: 'all', type: '', q: '', sel: '', ver: '', of: null, added: '', mode: 'none', count: 0, base: 0, kind: '', country: '', was: {}, msg: '', bad: false, removed: null };
   const BI_EMPTY_TEXT = $('biEmpty').querySelector('p').textContent;
   const biItem = () => (BI.mode === 'edit' ? findBar(BI.sel, BI.ver) : null);
   const oneSpace = (t) => t.replace(/\s+/g, ' ').trim();
@@ -1871,6 +1883,7 @@
     const of = adding && BI.of ? BI.of : null; // another year or variety of this item: the shared details are filled in
     const src = it || of || {};
     $('biKicker').textContent = adding ? (of ? 'Add a year or variety of ' + of.name : 'Add a new bar item') : biKicker(it);
+    $('biAdded').textContent = adding ? BI.added : ''; $('biAdded').hidden = !$('biAdded').textContent;
     $('biName').value = src.name || '';
     $('biVer').value = it ? barVer(it) : '';
     $('biRoom').value = src.room || '';
@@ -1959,8 +1972,8 @@
   $('biCountry').addEventListener('click', () => openBarPick({ title: 'Country', sub: biTitle(), names: listed([...COUNTRIES, ...BAR_COUNTRIES], 'country', BI.country), none: NO_COUNTRY, now: BI.country, fresh: 'New country', pick: (v) => { BI.country = v; drawBiPicks(); } }));
 
   function selectBi(it) { touch(); BI.mode = 'edit'; BI.sel = it.name; BI.ver = barVer(it); BI.removed = null; showBiRemoved(); showBiForm(); renderBiList(); }
-  function startBiAdd(of) {
-    touch(); BI.mode = 'add'; BI.sel = ''; BI.of = of; BI.removed = null; showBiRemoved(); showBiForm(); renderBiList();
+  function startBiAdd(of, added) {
+    touch(); BI.mode = 'add'; BI.added = added || ''; BI.sel = ''; BI.of = of; BI.removed = null; showBiRemoved(); showBiForm(); renderBiList();
     setTimeout(() => $(of ? 'biVer' : 'biName').focus(), 60);
   }
   $('biAddBtn').addEventListener('click', () => startBiAdd(null));
@@ -2019,6 +2032,7 @@
   $('biForm').addEventListener('submit', (e) => {
     e.preventDefault(); touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (doneAdding(BI, 'bar', 'biAdded')) return;
     const name = oneSpace($('biName').value); const ver = oneSpace($('biVer').value);
     const room = spelled(oneSpace($('biRoom').value), barUsed('room'));
     const price = readPrice($('biPrice').value); const note = cleanNote($('biNote').value);
@@ -2032,6 +2046,11 @@
       const as = kin ? kin.name : name;
       barApply(Object.assign({ type: 'add', name: as, value: BI.count, verb: 'Added', change: BI.count, after: BI.count },
         barDetails({ ver, kind: BI.kind, room, country: BI.country, price, note })));
+      if (!BI.of) { // on to the next item: a blank page, with the one just saved named on top
+        render();
+        startBiAdd(null, addedNote(barTitle({ name: as, ver }), bfmt(BI.count)));
+        return;
+      }
       BI.mode = 'edit'; BI.sel = as; BI.ver = ver; BI.of = null;
       BI.msg = 'Added ' + barTitle({ name: as, ver }) + '. ' + (kin ? 'Staff now pick which one they use. ' : '') + savedWhere();
       showBiForm(); renderBiList(); render();
@@ -2294,7 +2313,7 @@
       const refused = rejected.map((r) => r.why)
         .concat(lostWine.length ? ['Bottle ' + [...new Set(lostWine.map((o) => o.bin))].join(', ') + ' is no longer in the sheet.'] : [])
         .concat(lostBar.length ? [[...new Set(lostBar.map((o) => barTitle({ name: o.item, ver: o.ver })))].join(', ') + ' is no longer on the Bar Inventory tab.'] : []);
-      if (refused.length) { S.problem = 'Not saved: ' + refused.join(' '); save('problem', S.problem); invNotice(S.problem, true); }
+      if (refused.length) { S.problem = 'Not saved: ' + refused.join(' '); save('problem', S.problem); invNotice(S.problem, true); biNotice(S.problem, true); }
       setSync('ok');
       render();
       if (S.queue.length) scheduleSync(400);
