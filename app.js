@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '22 · Dec 26';
+  const APP_VERSION = '23 · Dec 26';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -1418,9 +1418,7 @@
     }
     if (!it) return null;
     if (op.type === 'edit') {
-      // A new name goes on every year or variety of the item, so they stay together.
-      if (op.name != null) { const was = it.name; list.forEach((i) => { if (isBarRow(i, was)) i.name = op.name; }); }
-      for (const [k, f] of [['newVer', 'ver'], ['kind', 'type'], ['room', 'room'], ['country', 'country'], ['price', 'price'], ['note', 'notes']]) if (op[k] != null) it[f] = op[k];
+      for (const [k, f] of [['name', 'name'], ['newVer', 'ver'], ['kind', 'type'], ['room', 'room'], ['country', 'country'], ['price', 'price'], ['note', 'notes']]) if (op[k] != null) it[f] = op[k];
     } else if (op.type === 'remove') list.splice(list.indexOf(it), 1);
     else if (op.type === 'finish') it.count = finishTo(it.count);
     else if (op.type === 'set') it.count = clampB(op.value);
@@ -1897,7 +1895,7 @@
     $('biMore').hidden = adding;
     $('biConfirm').hidden = true; $('biActions').hidden = false;
     ['biVer', 'biType', 'biCountry', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
-    drawBiPicks(); drawBiRooms(); drawBiCount(); drawBiName();
+    drawBiPicks(); drawBiRooms(); drawBiCount();
     setBiMsg(BI.msg, BI.bad); BI.msg = ''; BI.bad = false;
     markClean('bar');
   }
@@ -1923,15 +1921,7 @@
       : changed ? 'Was ' + bfmt(BI.base) + '. Saving makes the Count ' + bfmt(BI.count) + '.' : '';
     $('biCountNote').hidden = !$('biCountNote').textContent;
   }
-  // A new name goes on every year or variety of the item: say so before it is saved.
-  function drawBiName() {
-    const it = biItem();
-    const n = it ? barView().filter((i) => isBarRow(i, it.name)).length : 0;
-    const show = n > 1 && oneSpace($('biName').value) !== it.name;
-    $('biNameNote').textContent = show ? 'The new name goes on all ' + n + ' years or varieties of ' + it.name + '.' : '';
-    $('biNameNote').hidden = !show;
-  }
-  $('biName').addEventListener('input', () => { touch(); drawBiName(); });
+  $('biName').addEventListener('input', touch);
   function drawBiPicks() {
     for (const [id, v, none] of [['biType', BI.kind, 'Pick a type'], ['biCountry', BI.country, 'Pick a country']]) { $(id).textContent = v || none; $(id).classList.toggle('none', !v); }
   }
@@ -2068,23 +2058,18 @@
       if (price !== (Number(it.price) || '')) edit.price = price;
       if (note !== cleanNote(it.notes)) edit.note = note;
     } else if (edit.name) { setBiMsg('The Google script needs its update before names can change here.', true); return; }
-    if (edit.name != null || edit.newVer != null) {
-      // Every row that takes the new name must still be the only one with its year or variety.
-      const group = edit.name != null ? view.filter((i) => isBarRow(i, it.name)) : [view.find((i) => isBarRow(i, it.name, barVer(it)))];
-      const verOf = (i) => bkey(isBarRow(i, it.name, barVer(it)) ? ver : barVer(i));
-      const all = [...new Set([...group, ...view.filter((i) => isBarRow(i, name))])];
-      const clash = group.find((x) => all.some((y) => y !== x && verOf(y) === verOf(x)));
-      if (clash) { setBiMsg(barTitle({ name, ver: isBarRow(clash, it.name, barVer(it)) ? ver : clash.ver }) + ' is already on the bar list.', true); return; }
+    if ((edit.name != null || edit.newVer != null) && view.some((i) => isBarRow(i, name, ver) && !isBarRow(i, it.name, barVer(it)))) {
+      setBiMsg(barTitle({ name, ver }) + ' is already on the bar list.', true); return;
     }
     const countChanged = BI.count !== it.count;
     if (!Object.keys(edit).length && !countChanged) { setBiMsg('Nothing changed.', false); return; }
     const oldVer = barVer(it);
     if (Object.keys(edit).length) {
       barApply(Object.assign({ type: 'edit', item: it.name, ver: oldVer, verb: 'Changed details', change: 0, after: it.count }, edit));
-      const same = bkey(S.barSel) === bkey(it.name);
-      if (same && S.barVer != null && bkey(S.barVer) === bkey(oldVer)) S.barVer = ver;
-      if (same) S.barSel = name;
-      if (S.barLast && bkey(S.barLast.item) === bkey(it.name)) { if (bkey(S.barLast.ver) === bkey(oldVer)) S.barLast.ver = ver; S.barLast.item = name; }
+      // The bar screen stays on this row, and its Undo too. Another year or variety keeps its own name.
+      const wasIt = (n, v) => isBarRow({ name: n, ver: v }, it.name, oldVer);
+      if (S.barVer == null ? bkey(S.barSel) === bkey(it.name) && !findBar(it.name) : wasIt(S.barSel, S.barVer)) { S.barSel = name; if (S.barVer != null) S.barVer = ver; }
+      if (S.barLast && wasIt(S.barLast.item, S.barLast.ver)) { S.barLast.item = name; S.barLast.ver = ver; }
     }
     if (countChanged) barApply({ type: 'set', item: name, ver, value: BI.count, verb: 'Count set', change: r1(BI.count - it.count), after: BI.count });
     BI.sel = name; BI.ver = ver;
