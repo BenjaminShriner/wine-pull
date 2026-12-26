@@ -457,8 +457,8 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 /* Bar items: year or variety, type, country, location, price and notes */
 .bi-pair{display:flex;gap:14px;align-items:flex-start}
 .bi-pair .field{flex:1;min-width:0}
-.bi-pair .country-pick{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bi-name .field:last-child{flex:none;width:250px}
+.bi-pair .country-pick{width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bi-name .field:not(:first-child){flex:none;width:200px}
 #barFound .chip-room{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #barFound .about{flex:none}
 /* Several years or varieties: their buttons get the full width, and the rest is a little smaller so everything fits. */
@@ -484,3 +484,11 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .bar-type{width:100%;font-weight:700}
 .bar-type.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .bar-type.on::after{border-color:var(--bg)}
+/* A bar item in more than one place */
+.inv-form #biRooms{flex:1;min-width:0}
+.place-btn{flex:none;height:52px;padding:0 14px;font-size:16px;white-space:nowrap}
+#biPlaceDrop{color:var(--bad)}
+#biCountLabel{max-width:505px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#barFound .places{align-items:center}
+#barFound .places .vin b{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-move{margin-left:auto;height:54px;padding:0 18px;font-size:18px;white-space:nowrap}

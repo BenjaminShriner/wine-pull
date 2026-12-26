@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '23 · Dec 26';
+  const APP_VERSION = '24 · Dec 26';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -44,22 +44,21 @@
   const demoWines = () => DEMO_WINES.map((w) => Object.assign({ vin: vintageOf(w.name) }, w));
 
   // Made-up bar items for the demo, counted in tenths of a bottle.
-  // name, count, year or variety, type, location, country, price, note
+  // name, count, year or variety, type, location, price, note
   const DEMO_BAR = [
-    ['Demo Aperitivo', 1.5, '', 'Liqueur', 'Back bar', 'Italy', 11], ['Demo Bourbon', 3.2, 'Small Batch', 'Whiskey', 'Back bar', 'United States', 14],
-    ['Demo Bourbon', 0.7, 'Single Barrel', 'Whiskey', 'Top shelf', 'United States', 22, 'Ask a manager before opening a new one.'],
-    ['Demo Bourbon', 1, 'Rye Finish', 'Whiskey', 'Back bar', 'United States', 18], ['Demo Bitter', 0.4, '', 'Liqueur', 'Speed rail', 'Italy', 10],
-    ['Demo Dry Gin', 2, '', 'Gin', 'Speed rail', 'England', 12], ['Demo Mezcal', 0, '', 'Tequila & Mezcal', 'Back bar', 'Mexico', 16],
-    ['Demo Scotch', 1.6, '12 Year', 'Whiskey', 'Back bar', 'Scotland', 18], ['Demo Scotch', 0.3, '18 Year', 'Whiskey', 'Top shelf', 'Scotland', 45, 'One pour per guest.'],
-    ['Demo Silver Tequila', 4.6, '', 'Tequila & Mezcal', 'Speed rail', 'Mexico', 12], ['Demo Sweet Vermouth', 0.8, '', 'Vermouth', 'Fridge', 'Italy', 9, 'Keep cold once open.'],
-    ['Demo Vintage Port', 1, '2007', 'Port & Sherry', 'Cellar', 'Portugal', 28], ['Demo Vintage Port', 2, '2011', 'Port & Sherry', 'Cellar', 'Portugal', 24],
-    ['Demo Vodka', 5.7, '', 'Vodka', 'Speed rail', 'Poland', 11]
+    ['Demo Aperitivo', 1.5, '', 'Liqueur', 'Back bar', 11], ['Demo Bourbon', 3.2, 'Small Batch', 'Whiskey', 'Back bar', 14],
+    ['Demo Bourbon', 0.7, 'Single Barrel', 'Whiskey', 'Top shelf', 22, 'Ask a manager before opening a new one.'],
+    ['Demo Bourbon', 1, 'Rye Finish', 'Whiskey', 'Back bar', 18], ['Demo Bitter', 0.4, '', 'Liqueur', 'Speed rail', 10],
+    ['Demo Dry Gin', 2, '', 'Gin', 'Speed rail', 12], ['Demo Mezcal', 0, '', 'Tequila & Mezcal', 'Back bar', 16],
+    ['Demo Scotch', 1.6, '12 Year', 'Whiskey', 'Back bar', 18], ['Demo Scotch', 0.3, '18 Year', 'Whiskey', 'Top shelf', 45, 'One pour per guest.'],
+    ['Demo Silver Tequila', 4.6, '', 'Tequila & Mezcal', 'Speed rail', 12], ['Demo Sweet Vermouth', 0.8, '', 'Vermouth', 'Fridge', 9, 'Keep cold once open.'],
+    ['Demo Vintage Port', 1, '2007', 'Port & Sherry', 'Cellar', 28], ['Demo Vintage Port', 2, '2011', 'Port & Sherry', 'Cellar', 24],
+    ['Demo Vodka', 5.7, '', 'Vodka', 'Speed rail', 11]
   ];
-  const demoBar = () => ({ live: true, demo: true, low: 0.5, items: DEMO_BAR.map(([name, count, ver, type, room, country, price, notes]) => ({ name, count, ver, type, room, country, price, notes: notes || '' })), recent: [] });
-  // The usual kinds of bar item, and countries bar bottles often come from. Any other can be typed.
+  const demoBar = () => ({ live: true, demo: true, low: 0.5, items: DEMO_BAR.map(([name, count, ver, type, room, price, notes]) => ({ name, count, ver, type, room, price, notes: notes || '' })), recent: [] });
+  // The usual kinds of bar item. Any other can be typed.
   const BAR_TYPES = ['Whiskey', 'Vodka', 'Gin', 'Rum', 'Tequila & Mezcal', 'Brandy & Cognac', 'Liqueur', 'Vermouth', 'Port & Sherry', 'Bitters', 'Beer', 'Mixer'];
   const NO_TYPE = 'No type';
-  const BAR_COUNTRIES = ['Barbados', 'England', 'Ireland', 'Jamaica', 'Japan', 'Mexico', 'Netherlands', 'Poland', 'Puerto Rico', 'Scotland', 'Sweden'];
 
   const DEFAULTS = { key: '', scriptUrl: '', linked: false, theme: 'auto', device: 'Bar tablet', pinHash: '' };
 
@@ -75,7 +74,7 @@
     bar: load('bar', null),
     barDemoLog: load('barDemoLog', []),
     barSel: '',
-    barVer: null,
+    barVer: null, barPlace: null,
     barLast: null,
     barQ: '',
     barType: '',
@@ -498,7 +497,7 @@
     if (anyOverlay()) return;
     if ((S.bin || S.last) && idle > IDLE_CLEAR_MS) { S.bin = ''; S.vin = null; S.last = null; render(); }
     if ((S.barSel || S.barLast || S.barQ || S.barType) && idle > IDLE_CLEAR_MS) {
-      S.barSel = ''; S.barVer = null; S.barLast = null; S.barQ = ''; S.barType = ''; $('barSearch').value = '';
+      S.barSel = ''; S.barVer = null; S.barPlace = null; S.barLast = null; S.barQ = ''; S.barType = ''; $('barSearch').value = '';
       if (document.activeElement === $('barSearch')) $('barSearch').blur();
       $('barList').scrollTop = 0; render();
     }
@@ -1408,27 +1407,51 @@
   const barTitle = (i) => i.name + (barVer(i) ? ' ' + barVer(i) : '');
   const verLabel = (i) => barVer(i) || 'Regular';
   const isBarRow = (i, name, ver) => bkey(i.name) === bkey(name) && (ver == null || bkey(barVer(i)) === bkey(ver));
+  // A row's places: its Location and Count, then any in "more". Staff take from the first one unless they tap another.
+  const spotsOf = (row) => [row, ...(row.more || [])];
+  const spotAt = (row, place) => !(row.more || []).length || place == null ? row : spotsOf(row).find((p) => bkey(p.room) === bkey(place));
+  const spotSum = (list) => r1(list.reduce((n, p) => n + p.count, 0));
+  // The places after a manager's change, worked out the same way the script does.
+  function newSpots(row, op) {
+    const had = spotsOf(row); const used = [];
+    const list = op.places.map((p) => {
+      const src = p.was == null ? null : had.find((x) => bkey(x.room) === bkey(p.was));
+      if (src) used.push(src);
+      return { room: p.room, count: src ? src.count : clampB(p.value) };
+    });
+    return list.concat(had.filter((x) => !used.includes(x) && !(op.drop || []).some((d) => bkey(d) === bkey(x.room))).map((x) => ({ room: x.room, count: x.count })));
+  }
   // Applies one change to a bar list. Gives back the row it changed.
   function barChange(list, op) {
     const it = op.type === 'add' ? null : list.find((i) => isBarRow(i, op.item, op.ver));
     if (op.type === 'add') {
       if (list.some((i) => isBarRow(i, op.name, op.ver || ''))) return null;
-      const made = { name: op.name, ver: op.ver || '', count: clampB(op.value), type: op.kind || '', room: op.room || '', country: op.country || '', price: op.price || '', notes: op.note || '' };
+      const made = { name: op.name, ver: op.ver || '', count: clampB(op.value), type: op.kind || '', room: op.room || '', price: op.price || '', notes: op.note || '', more: (op.more || []).map((p) => Object.assign({}, p)) };
       list.push(made); return made;
     }
     if (!it) return null;
     if (op.type === 'edit') {
-      for (const [k, f] of [['name', 'name'], ['newVer', 'ver'], ['kind', 'type'], ['room', 'room'], ['country', 'country'], ['price', 'price'], ['note', 'notes']]) if (op[k] != null) it[f] = op[k];
-    } else if (op.type === 'remove') list.splice(list.indexOf(it), 1);
-    else if (op.type === 'finish') it.count = finishTo(it.count);
-    else if (op.type === 'set') it.count = clampB(op.value);
-    else it.count = clampB(it.count + (Number(op.delta) || 0));
+      for (const [k, f] of [['name', 'name'], ['newVer', 'ver'], ['kind', 'type'], ['room', 'room'], ['price', 'price'], ['note', 'notes']]) if (op[k] != null) it[f] = op[k];
+      if (op.places) { const [first, ...more] = newSpots(it, op); Object.assign(it, first, { more }); }
+      return it;
+    }
+    if (op.type === 'remove') { list.splice(list.indexOf(it), 1); return it; }
+    const p = spotAt(it, op.place);
+    if (!p) return null;
+    if (op.type === 'move') {
+      const a = spotAt(it, op.from); if (!a || a === p) return null;
+      const n = Math.min(clampB(op.value), a.count); a.count = r1(a.count - n); p.count = r1(p.count + n);
+    } else if (op.type === 'finish') p.count = finishTo(p.count);
+    else if (op.type === 'set') p.count = clampB(op.value);
+    else p.count = clampB(p.count + (Number(op.delta) || 0));
     return it;
   }
   // The bar list as this tablet sees it: the sheet's list with this tablet's waiting changes applied.
+  // Here an item's count is its total, and "places" has the count at each location.
   function barView() {
-    const list = ((S.bar && S.bar.items) || []).map((i) => Object.assign({}, i, { count: clampB(i.count) }));
+    const list = ((S.bar && S.bar.items) || []).map((i) => Object.assign({}, i, { count: clampB(i.count), more: (i.more || []).map((p) => ({ room: p.room, count: clampB(p.count) })) }));
     if (connected()) for (const op of S.queue) if (op.list === 'bar') { const it = barChange(list, op); if (it) it.pending = true; }
+    for (const i of list) { i.places = spotsOf(i).map((p) => ({ room: p.room || '', count: p.count })); i.count = spotSum(i.places); }
     return list;
   }
   const verSort = (a, b) => barVer(a).localeCompare(barVer(b), undefined, { sensitivity: 'base', numeric: true });
@@ -1444,9 +1467,12 @@
     const stocked = rows.filter((i) => i.count > 0);
     return { rows, it: stocked.length === 1 ? stocked[0] : null };
   }
-  const barHay = (i) => [i.name, i.ver, i.type, i.room, i.country, i.notes].filter(Boolean).join(' ').toLowerCase();
-  const barUsed = (f) => [...new Set(barView().map((i) => i[f]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const barHay = (i) => [i.name, i.ver, i.type, ...i.places.map((p) => p.room), i.notes].filter(Boolean).join(' ').toLowerCase();
+  const barUsed = (f) => [...new Set(barView().flatMap((i) => f === 'room' ? i.places.map((p) => p.room) : i[f]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   // Details save only once the sheet's script knows about them.
+  const placesBlocked = () => connected() && !(S.bar && S.bar.places);
+  const spotName = (p) => p.room || 'No location';
+  const spotText = (it) => it.places.length > 1 ? it.places.map((p) => spotName(p) + ' ' + bfmt(p.count)).join(', ') : it.places[0].room;
   const detailsBlocked = () => connected() && !(S.bar && S.bar.details);
   function barTotals() {
     const t = { bottles: 0, inStock: 0, out: 0, low: 0, all: 0 };
@@ -1462,7 +1488,7 @@
     const o = opts || {};
     const b = el('button', 'result'); b.type = 'button'; b.setAttribute('role', 'listitem');
     const nm = el('span', 'rname', barTitle(it));
-    const small = [it.type, o.room ? it.room : '', priceText(it), it.pending ? 'waiting to save' : ''].filter(Boolean).join(' · ');
+    const small = [it.type, o.room || it.places.length > 1 ? spotText(it) : '', priceText(it), it.pending ? 'waiting to save' : ''].filter(Boolean).join(' · ');
     if (small) nm.append(el('small', '', small));
     if (o.note && it.notes) { const n = el('small', 'rnote', oneLine(it.notes)); n.title = it.notes; nm.append(n); }
     b.append(nm, barBadge(it.count));
@@ -1484,7 +1510,7 @@
     S.barDemoLog = S.barDemoLog.slice(-200); save('barDemoLog', S.barDemoLog);
   }
   // A change as a line for Recently used, under the name it has afterwards.
-  const barEntry = (op) => ({ at: op.at, item: op.name != null ? op.name : op.item, ver: (op.newVer != null ? op.newVer : op.ver) || '', delta: op.change || 0, after: op.after, verb: op.verb, device: S.settings.device });
+  const barEntry = (op) => ({ at: op.at, item: op.name != null ? op.name : op.item, ver: (op.newVer != null ? op.newVer : op.ver) || '', place: op.place || '', delta: op.change || 0, after: op.after, verb: op.verb, device: S.settings.device });
 
   /* The Bar tab */
   function renderBar() {
@@ -1504,14 +1530,16 @@
     if (S.barSel && !rows.length) { S.barSel = ''; S.barVer = null; }
     $('barEmpty').hidden = !!rows.length;
     $('barFound').hidden = !rows.length;
-    $('barFound').classList.toggle('many', rows.length > 1);
+    $('barFound').classList.toggle('many', rows.length > 1 || !!it && it.places.length > 1);
     renderVers(rows, it);
+    renderPlaces(it);
     const pickFirst = rows.length > 1 && !it;
     ['barPlus', 'barPadBtn'].forEach((id) => { $(id).disabled = pickFirst; });
     $('barAbout').hidden = pickFirst;
     if (rows.length) {
       const chip = (id, f) => { const v = it ? it[f] : rows.every((r) => r[f] === rows[0][f]) ? rows[0][f] : ''; $(id).textContent = v || ''; $(id).hidden = !v; };
       chip('barTypeChip', 'type'); chip('barRoomChip', 'room');
+      if (it && it.places.length > 1) $('barRoomChip').hidden = true; // its places have buttons
     }
     if (pickFirst) {
       $('barWait').hidden = true;
@@ -1524,25 +1552,66 @@
       ['barFinish', 'barTenth', 'barWhole'].forEach((id) => { $(id).disabled = true; $(id + 'To').textContent = ''; });
     }
     if (it) {
-      const c = it.count; const k = barKind(c);
+      const c = it.count; const k = barKind(c); const many = it.places.length > 1; const p = barSpot(it);
       $('barWait').hidden = !it.pending;
       $('barName').textContent = barTitle(it);
       $('barPrice').textContent = priceText(it); $('barPrice').hidden = !priceText(it);
-      $('barMeta').textContent = [it.country, rows.length > 1 ? '' : 'Counted in tenths of a bottle'].filter(Boolean).join(' · ');
+      $('barMeta').textContent = many ? 'Taking from ' + spotName(p) : rows.length > 1 ? '' : 'Counted in tenths of a bottle';
       $('barCount').textContent = bfmt(c);
       $('barCount').className = 'count tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
-      $('barUnit').textContent = c === 1 ? 'bottle' : 'bottles';
+      $('barUnit').textContent = (c === 1 ? 'bottle' : 'bottles') + (many ? ' in all' : '');
       $('barStrip').className = 'strip tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
       $('barStripText').textContent = k === 'out' ? 'Out. If there is still a bottle, tap Type a count and tell a manager.'
-        : k === 'low' ? 'Under half a bottle left. Flag it for reorder.' : 'In stock';
-      const to = (n) => bfmt(c) + ' → ' + bfmt(n);
-      $('barFinish').disabled = c <= 0; $('barFinishTo').textContent = c > 0 ? to(finishTo(c)) : 'Nothing to finish';
-      $('barTenth').disabled = c <= 0; $('barTenthTo').textContent = c > 0 ? to(clampB(c - 0.1)) : '';
-      $('barWhole').disabled = c <= 0; $('barWholeTo').textContent = c > 0 ? to(clampB(c - 1)) : '';
+        : k === 'low' ? 'Under half a bottle left. Flag it for reorder.' : many && p.count <= 0 ? spotName(p) + ' is out. There is more in ' + it.places.filter((x) => x.count > 0).map(spotName).join(' and ') + '.' : 'In stock';
+      const h = p.count; const to = (n) => bfmt(h) + ' → ' + bfmt(n); // the big buttons take from the place that is picked
+      $('barFinish').disabled = h <= 0; $('barFinishTo').textContent = h > 0 ? to(finishTo(h)) : 'Nothing to finish';
+      $('barTenth').disabled = h <= 0; $('barTenthTo').textContent = h > 0 ? to(clampB(h - 0.1)) : '';
+      $('barWhole').disabled = h <= 0; $('barWholeTo').textContent = h > 0 ? to(clampB(h - 1)) : '';
     }
     const l = S.barLast;
     $('barLastBox').hidden = !l;
-    if (l) $('barLastText').textContent = l.verb + ' · ' + (l.ver || l.item) + ' · ' + bfmt(l.from) + ' → ' + bfmt(l.to) + ' · ' + l.time;
+    if (l) $('barLastText').textContent = l.verb + ' · ' + (l.move ? '' : (l.place || l.ver || l.item) + ' · ' + bfmt(l.from) + ' → ' + bfmt(l.to) + ' · ') + l.time;
+  }
+
+  // The place staff are taking from: the first one, unless they tapped another for this item.
+  const spotKey = (it) => bkey(it.name) + '|' + bkey(barVer(it));
+  const barSpot = (it) => (S.barPlace && S.barPlace.of === spotKey(it) && it.places.find((p) => bkey(p.room) === bkey(S.barPlace.room))) || it.places[0];
+  // What a change needs to say which place it is for. An item in one place needs nothing.
+  const atPlace = (it, p) => it.places.length > 1 ? { place: p.room } : {};
+  // A bottle carried over: from the place with the most to the first one, or from the tapped place to the first one.
+  function barCarry(it) {
+    const [first, ...rest] = it.places; const p = barSpot(it);
+    const from = p !== first ? p : rest.slice().sort((a, b) => b.count - a.count)[0];
+    return from && from.count > 0 ? { from, to: first, n: Math.min(1, from.count) } : null;
+  }
+  // Location buttons, when a bottle is kept in more than one place.
+  function renderPlaces(it) {
+    const box = $('barPlaces'); box.textContent = '';
+    box.hidden = !it || it.places.length < 2;
+    if (box.hidden) return;
+    box.classList.toggle('dense', it.places.length > 4); // small buttons, so all of them show
+    const now = barSpot(it);
+    for (const p of it.places) {
+      const b = el('button', 'vin'); b.type = 'button'; b.setAttribute('aria-pressed', String(p === now));
+      b.append(el('b', '', spotName(p)), el('small', '', p.count <= 0 ? 'out' : bfmt(p.count) + ' here'));
+      b.addEventListener('click', () => { touch(); S.barPlace = { of: spotKey(it), room: p.room }; renderBar(); });
+      box.append(b);
+    }
+    const c = barCarry(it);
+    if (!c) return;
+    const m = el('button', (c.to.count <= 0 ? 'solid' : 'ghost') + ' bar-move', 'Move ' + (c.n === 1 ? '1' : bfmt(c.n)) + ' to ' + spotName(c.to)); m.type = 'button'; m.id = 'barMove';
+    if (it.places.length > 2) m.textContent += ' from ' + spotName(c.from);
+    m.addEventListener('click', () => barMove(it, c.from.room, c.to.room, c.n));
+    box.append(m);
+  }
+  function barMove(it, from, to, n, undo) {
+    touch();
+    if (!undo) { if (Date.now() < S.barLock) return; S.barLock = Date.now() + 700; } // stops an accidental double tap
+    const verb = 'Moved ' + r1(n) + ' from ' + (from || 'no location') + ' to ' + (to || 'no location');
+    barApply({ type: 'move', item: it.name, ver: barVer(it), from, place: to, value: n, verb, change: 0, after: it.count });
+    S.barVer = barVer(it);
+    S.barLast = undo ? null : { item: it.name, ver: barVer(it), verb, move: { from, to, n }, time: timeNow() };
+    render();
   }
 
   // Year or variety buttons under the name, when one item has more than one.
@@ -1559,7 +1628,7 @@
       b.setAttribute('aria-pressed', String(r === it));
       b.append(el('b', '', verLabel(r)), el('small', '', r.count <= 0 ? 'out' : bfmt(r.count) + ' left'));
       if (priceText(r) && !dense) b.lastChild.append(' · ', el('b', 'vin-price', priceText(r)));
-      b.addEventListener('click', () => { touch(); if (!it || r !== it) S.barLast = null; S.barVer = barVer(r); renderBar(); });
+      b.addEventListener('click', () => { touch(); if (!it || r !== it) { S.barLast = null; S.barPlace = null; } S.barVer = barVer(r); renderBar(); });
       box.append(b);
     }
   }
@@ -1615,7 +1684,7 @@
 
   function pickBar(name, ver) {
     touch();
-    if (bkey(name) !== bkey(S.barSel) || ver != null) { S.barLast = null; S.barVer = ver; }
+    if (bkey(name) !== bkey(S.barSel) || ver != null) { S.barLast = null; S.barPlace = null; S.barVer = ver; }
     S.barSel = name;
     if (document.activeElement === $('barSearch')) $('barSearch').blur();
     renderBar();
@@ -1630,7 +1699,7 @@
     const it = barCurrent(barView()).it;
     if (!it) return;
     S.barVer = barVer(it); // it stays on this one even when it runs out
-    const c = it.count;
+    const p = barSpot(it); const c = p.count; const at = atPlace(it, p);
     if (kind === 'finish' || kind === 'whole') {
       if (Date.now() < S.barLock) return; // stops an accidental double tap
       S.barLock = Date.now() + 700;
@@ -1643,9 +1712,9 @@
     };
     const op = ops[kind];
     if (op.after === c) return;
-    op.item = it.name; op.ver = barVer(it); op.change = r1(op.after - c);
+    op.item = it.name; op.ver = barVer(it); op.change = r1(op.after - c); Object.assign(op, at);
     barApply(op);
-    S.barLast = { item: it.name, ver: barVer(it), verb: op.verb, change: op.change, from: c, to: op.after, time: timeNow(), set: false };
+    S.barLast = { item: it.name, ver: barVer(it), place: at.place, verb: op.verb, change: op.change, from: c, to: op.after, time: timeNow(), set: false };
     render();
   }
   $('barFinish').addEventListener('click', () => barAct('finish'));
@@ -1656,11 +1725,13 @@
     const it = barCurrent(barView()).it;
     if (!it) return;
     S.barVer = barVer(it);
-    openBarPad(it.count, barTitle(it), (v) => {
-      const now = findBar(it.name, barVer(it));
+    const p = barSpot(it); const at = atPlace(it, p);
+    openBarPad(p.count, barTitle(it) + (at.place ? ' · ' + spotName(p) : ''), (v) => {
+      const row = findBar(it.name, barVer(it));
+      const now = row && (at.place == null ? row.places[0] : row.places.find((x) => bkey(x.room) === bkey(at.place)));
       if (!now || v === now.count) return;
-      barApply({ type: 'set', item: now.name, ver: barVer(now), value: v, verb: 'Count set', change: r1(v - now.count), after: v });
-      S.barLast = { item: now.name, ver: barVer(now), verb: 'Count set', change: r1(v - now.count), from: now.count, to: v, time: timeNow(), set: true };
+      barApply(Object.assign({ type: 'set', item: row.name, ver: barVer(row), value: v, verb: 'Count set', change: r1(v - now.count), after: v }, at));
+      S.barLast = { item: row.name, ver: barVer(row), place: at.place, verb: 'Count set', change: r1(v - now.count), from: now.count, to: v, time: timeNow(), set: true };
       render();
     });
   });
@@ -1669,15 +1740,18 @@
     const l = S.barLast;
     if (!l) return;
     const it = findBar(l.item, l.ver);
-    if (it) {
-      if (l.set) barApply({ type: 'set', item: it.name, ver: barVer(it), value: l.from, verb: 'Undo', change: r1(l.from - it.count), after: l.from });
-      else barApply({ type: 'step', item: it.name, ver: barVer(it), delta: -l.change, verb: 'Undo', change: -l.change, after: clampB(it.count - l.change) });
+    if (it && l.move) { barMove(it, l.move.to, l.move.from, l.move.n, true); return; }
+    const p = it && (l.place == null ? it.places[0] : it.places.find((x) => bkey(x.room) === bkey(l.place)));
+    if (p) {
+      const at = l.place == null ? {} : { place: p.room };
+      if (l.set) barApply(Object.assign({ type: 'set', item: it.name, ver: barVer(it), value: l.from, verb: 'Undo', change: r1(l.from - p.count), after: l.from }, at));
+      else barApply(Object.assign({ type: 'step', item: it.name, ver: barVer(it), delta: -l.change, verb: 'Undo', change: -l.change, after: clampB(p.count - l.change) }, at));
     }
     S.barLast = null;
     render();
   });
   function showBarOnMain(it, from) {
-    S.barSel = it.name; S.barVer = barVer(it); S.barLast = null;
+    S.barSel = it.name; S.barVer = barVer(it); S.barPlace = null; S.barLast = null;
     closeOverlay(from);
     switchTab('bar');
     render();
@@ -1690,10 +1764,10 @@
     const it = barCurrent(barView()).it;
     if (!it) return;
     touch();
-    $('aboutKicker').textContent = ['Bar', it.room].filter(Boolean).join(' · ');
+    $('aboutKicker').textContent = ['Bar', it.places.length > 1 ? '' : it.room].filter(Boolean).join(' · ');
     $('aboutName').textContent = barTitle(it);
     const dl = $('aboutFacts'); dl.textContent = '';
-    for (const [k, v] of [['Price', priceText(it)], ['Year or variety', it.ver], ['Type', it.type], ['Country', it.country], ['Location', it.room], ['Current count', bfmt(it.count) + (it.count === 1 ? ' bottle' : ' bottles')]]) if (v) dl.append(el('dt', '', k), el('dd', '', v));
+    for (const [k, v] of [['Price', priceText(it)], ['Year or variety', it.ver], ['Type', it.type], [it.places.length > 1 ? 'Locations' : 'Location', spotText(it)], ['Current count', bfmt(it.count) + (it.count === 1 ? ' bottle' : ' bottles')]]) if (v) dl.append(el('dt', '', k), el('dd', '', v));
     $('aboutNotes').textContent = it.notes || ''; $('aboutNotesWrap').hidden = !it.notes;
     $('aboutPairsWrap').hidden = true; $('aboutHistWrap').hidden = true;
     $('aboutNone').textContent = 'No note for this item yet. A manager can add one in Inventory management.';
@@ -1774,7 +1848,7 @@
     const out = [];
     for (const e of ev) {
       if (e.verb === 'Undo') {
-        for (let i = out.length - 1; i >= 0; i--) if (bkey(out[i].item) === bkey(e.item) && bkey(out[i].ver) === bkey(e.ver) && Math.abs(out[i].delta + e.delta) < 0.05) { out.splice(i, 1); break; }
+        for (let i = out.length - 1; i >= 0; i--) if (bkey(out[i].item) === bkey(e.item) && bkey(out[i].ver) === bkey(e.ver) && bkey(out[i].place) === bkey(e.place) && Math.abs(out[i].delta + e.delta) < 0.05) { out.splice(i, 1); break; }
         continue;
       }
       out.push(e);
@@ -1805,7 +1879,7 @@
       const it = findBar(e.item, e.ver || '', view);
       const r = el('button', 'result'); r.type = 'button'; r.setAttribute('role', 'listitem');
       const nm = el('span', 'rname', barTitle({ name: e.item, ver: e.ver }));
-      nm.append(el('small', '', [e.verb, e.device].filter(Boolean).join(' · ')));
+      nm.append(el('small', '', [e.verb, /^Moved /.test(e.verb) ? '' : e.place, e.device].filter(Boolean).join(' · ')));
       const d = Number(e.delta) || 0;
       const change = d ? (d > 0 ? '+' : '−') + bfmt(Math.abs(d)) : '';
       r.append(el('span', 'rtime', clock(e.at)), nm, el('span', 'rcount', [change, e.after != null && e.after !== '' ? 'now ' + bfmt(e.after) : ''].filter(Boolean).join(' · ')));
@@ -1816,7 +1890,7 @@
   }
 
   /* Bar: inventory management. Add items, set counts and details, add a year or variety, remove (the row is deleted). */
-  const BI = { filter: 'all', type: '', q: '', sel: '', ver: '', of: null, added: '', mode: 'none', count: 0, base: 0, kind: '', country: '', was: {}, msg: '', bad: false, removed: null };
+  const BI = { filter: 'all', type: '', q: '', sel: '', ver: '', of: null, added: '', mode: 'none', places: [{ room: '', count: 0, base: 0, was: null }], at: 0, drop: [], kind: '', was: {}, msg: '', bad: false, removed: null };
   const BI_EMPTY_TEXT = $('biEmpty').querySelector('p').textContent;
   const biItem = () => (BI.mode === 'edit' ? findBar(BI.sel, BI.ver) : null);
   const oneSpace = (t) => t.replace(/\s+/g, ' ').trim();
@@ -1871,7 +1945,10 @@
     if (!$('biForm').hidden) setBiMsg(t, bad); else $('biEmpty').querySelector('p').textContent = t;
   }
   const biKicker = (it) => 'Bar item' + (barVer(it) ? ' · ' + it.ver : '') + (it.pending ? ' · waiting to save' : '');
-  function showBiForm() {
+  // The places being edited: "was" is the name in the sheet (null for a new one), "base" the count it had. BI.at is the open one.
+  const biSpot = () => BI.places[BI.at];
+  const spotRows = (it) => it.places.map((p) => ({ room: p.room, was: p.room, count: p.count, base: p.count }));
+  function showBiForm(at) {
     const adding = BI.mode === 'add';
     const it = biItem();
     if (BI.mode === 'edit' && !it) BI.mode = 'none';
@@ -1884,18 +1961,17 @@
     $('biAdded').textContent = adding ? BI.added : ''; $('biAdded').hidden = !$('biAdded').textContent;
     $('biName').value = src.name || '';
     $('biVer').value = it ? barVer(it) : '';
-    $('biRoom').value = src.room || '';
     $('biPrice').value = it ? priceField(it) : '';
     $('biNote').value = it ? it.notes || '' : '';
-    BI.kind = src.type || ''; BI.country = src.country || '';
-    BI.was = it ? { name: it.name, ver: barVer(it), room: it.room || '', price: priceField(it), notes: it.notes || '', type: BI.kind, country: BI.country } : {};
-    BI.base = adding ? 0 : it.count;
-    BI.count = adding ? 1 : BI.base;
+    BI.kind = src.type || '';
+    BI.was = it ? { name: it.name, ver: barVer(it), price: priceField(it), notes: it.notes || '', type: BI.kind } : {};
+    BI.places = it ? spotRows(it) : [{ room: src.room || '', was: null, count: 1, base: 0 }];
+    BI.at = Math.min(at || 0, BI.places.length - 1); BI.drop = [];
     $('biSave').textContent = adding ? (of ? 'Add this one' : 'Add item') : 'Save changes';
     $('biMore').hidden = adding;
     $('biConfirm').hidden = true; $('biActions').hidden = false;
-    ['biVer', 'biType', 'biCountry', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
-    drawBiPicks(); drawBiRooms(); drawBiCount();
+    ['biVer', 'biType', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
+    drawBiPicks(); drawBiPlace();
     setBiMsg(BI.msg, BI.bad); BI.msg = ''; BI.bad = false;
     markClean('bar');
   }
@@ -1904,39 +1980,71 @@
     const it = biItem();
     if (!it) return;
     $('biKicker').textContent = biKicker(it);
-    if (BI.count === BI.base && it.count !== BI.base) { BI.base = it.count; BI.count = it.count; drawBiCount(); }
-    for (const [id, f, now] of [['biRoom', 'room', it.room || ''], ['biPrice', 'price', priceField(it)], ['biNote', 'notes', it.notes || '']]) {
+    const fresh = spotRows(it);
+    if (!BI.drop.length && BI.places.every((p) => p.was != null && p.room === p.was) && fresh.map((p) => p.room).join('|') !== BI.places.map((p) => p.was).join('|')) {
+      // Its locations were changed elsewhere, and nobody is changing them here. A count being typed stays.
+      const open = biSpot().was;
+      for (const p of fresh) { const o = BI.places.find((x) => bkey(x.was) === bkey(p.was)); if (o && o.count !== o.base) p.count = o.count; }
+      BI.places = fresh; BI.at = Math.max(0, fresh.findIndex((p) => bkey(p.was) === bkey(open)));
+    } else {
+      for (const p of BI.places) { const now = fresh.find((x) => p.was != null && bkey(x.was) === bkey(p.was)); if (now && now.count !== p.base) { if (p.count === p.base) p.count = now.count; p.base = now.count; } }
+    }
+    for (const [id, f, now] of [['biPrice', 'price', priceField(it)], ['biNote', 'notes', it.notes || '']]) {
       if (now !== BI.was[f] && cleanNote($(id).value) === cleanNote(BI.was[f])) { $(id).value = now; BI.was[f] = now; }
     }
     if ((it.type || '') !== BI.was.type && BI.kind === BI.was.type) BI.kind = BI.was.type = it.type || '';
-    if ((it.country || '') !== BI.was.country && BI.country === BI.was.country) BI.country = BI.was.country = it.country || '';
-    ['biVer', 'biType', 'biCountry', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
-    drawBiPicks(); drawBiRooms();
+    ['biVer', 'biType', 'biRoom', 'biPrice', 'biNote', 'biAddVer'].forEach((id) => { $(id).disabled = detailsBlocked(); });
+    drawBiPicks(); drawBiPlace();
+  }
+  // The open place: its name in the Location box and its count.
+  function drawBiPlace() {
+    if (oneSpace($('biRoom').value) !== biSpot().room || BI.at !== drawBiPlace.at) $('biRoom').value = biSpot().room;
+    drawBiPlace.at = BI.at;
+    drawBiRooms(); drawBiCount();
   }
   function drawBiCount() {
-    $('biCount').textContent = bfmt(BI.count);
-    const changed = BI.mode === 'edit' && BI.count !== BI.base;
+    const p = biSpot(); const many = BI.places.length > 1;
+    $('biCount').textContent = bfmt(p.count);
+    const changed = BI.mode === 'edit' && p.count !== p.base;
     $('biCount').classList.toggle('changed', changed);
-    $('biCountNote').textContent = BI.mode === 'add' ? 'Bottles going on the shelf now, in tenths: 1.5 is one full and one half full.'
-      : changed ? 'Was ' + bfmt(BI.base) + '. Saving makes the Count ' + bfmt(BI.count) + '.' : '';
+    $('biCountLabel').textContent = many ? 'Bottles at ' + (p.room || 'the new location') : 'Bottles on hand';
+    const gone = BI.drop.length ? ' Saving takes ' + BI.drop.map((d) => (d.was || 'the first location') + ' (' + bfmt(d.base) + ')').join(' and ') + ' off.' : '';
+    $('biCountNote').textContent = many || gone ? BI.places.map((x) => (x.room || 'New') + ' ' + bfmt(x.count)).join(' + ') + (many ? ' = ' + bfmt(spotSum(BI.places)) + ' in all.' : '.') + gone
+      : BI.mode === 'add' ? 'Bottles going on the shelf now, in tenths: 1.5 is one full and one half full.'
+        : changed ? 'Was ' + bfmt(p.base) + '. Saving makes the Count ' + bfmt(p.count) + '.' : '';
     $('biCountNote').hidden = !$('biCountNote').textContent;
   }
   $('biName').addEventListener('input', touch);
   function drawBiPicks() {
-    for (const [id, v, none] of [['biType', BI.kind, 'Pick a type'], ['biCountry', BI.country, 'Pick a country']]) { $(id).textContent = v || none; $(id).classList.toggle('none', !v); }
+    $('biType').textContent = BI.kind || 'Pick a type'; $('biType').classList.toggle('none', !BI.kind);
   }
+  const biPlaceAdd = $('biPlaceAdd');
   function drawBiRooms() {
     const box = $('biRooms'); const keep = box.scrollLeft; box.textContent = '';
-    const cur = oneSpace($('biRoom').value);
-    chips(box, barUsed('room').map((r) => [r, r]), cur, (r) => { $('biRoom').value = r === cur ? '' : r; drawBiRooms(); });
+    const cur = biSpot().room; const many = BI.places.length > 1;
+    const others = BI.places.filter((p, i) => i !== BI.at).map((p) => bkey(p.room));
+    // In more than one place: a button for each, on a line of their own. The box and the count below go with the picked one.
+    const line = $('biPlaces'); line.hidden = !many;
+    chips(line, many ? BI.places.map((p, i) => [i, (p.room || 'New location') + ' ' + bfmt(p.count)]) : [], BI.at, (i) => { BI.at = i; drawBiPlace(); });
+    (many ? line : box.parentNode).append(biPlaceAdd);
+    chips(box, barUsed('room').filter((r) => !others.includes(bkey(r))).map((r) => [r, r]), cur, (r) => { biSpot().room = r === cur ? '' : r; drawBiPlace(); });
+    biPlaceAdd.hidden = placesBlocked() || detailsBlocked() || BI.places.length >= 6;
+    $('biPlaceDrop').hidden = !many;
     box.querySelectorAll('button').forEach((b) => { b.disabled = detailsBlocked(); });
     box.scrollLeft = keep;
     const on = box.querySelector('[aria-pressed=true]'); // keep the picked one in view
     if (on && on.offsetLeft + on.offsetWidth > box.offsetLeft + box.clientWidth + box.scrollLeft) box.scrollLeft = on.offsetLeft + on.offsetWidth - box.offsetLeft - box.clientWidth;
   }
-  $('biRoom').addEventListener('input', () => { touch(); drawBiRooms(); });
+  $('biRoom').addEventListener('input', () => { touch(); biSpot().room = oneSpace($('biRoom').value); drawBiRooms(); drawBiCount(); });
+  biPlaceAdd.addEventListener('click', () => { touch(); BI.places.push({ room: '', was: null, count: 1, base: 0 }); BI.at = BI.places.length - 1; drawBiPlace(); setBiMsg(''); });
+  $('biPlaceDrop').addEventListener('click', () => {
+    touch();
+    const [p] = BI.places.splice(BI.at, 1);
+    if (p.was != null) BI.drop.push(p);
+    BI.at = 0; drawBiPlace(); setBiMsg('');
+  });
 
-  /* Type and country: picked from a list, or typed new. Uses the wine's country screen. */
+  /* Type: picked from a list, or typed new. Uses the wine's country screen. */
   let barPick = null;
   function openBarPick(p) {
     touch(); countryFor = 'bar'; barPick = p;
@@ -1959,7 +2067,6 @@
   const biTitle = () => [oneSpace($('biName').value) || 'New bar item', oneSpace($('biVer').value)].filter(Boolean).join(' ');
   const listed = (base, field, now) => [...new Set([...base, ...barUsed(field), ...(now ? [now] : [])])].sort((a, b) => a.localeCompare(b));
   $('biType').addEventListener('click', () => openBarPick({ title: 'Type', sub: biTitle(), names: listed(BAR_TYPES, 'type', BI.kind), none: NO_TYPE, now: BI.kind, fresh: 'New type', pick: (v) => { BI.kind = v; drawBiPicks(); } }));
-  $('biCountry').addEventListener('click', () => openBarPick({ title: 'Country', sub: biTitle(), names: listed([...COUNTRIES, ...BAR_COUNTRIES], 'country', BI.country), none: NO_COUNTRY, now: BI.country, fresh: 'New country', pick: (v) => { BI.country = v; drawBiPicks(); } }));
 
   function selectBi(it) { touch(); BI.mode = 'edit'; BI.sel = it.name; BI.ver = barVer(it); BI.removed = null; showBiRemoved(); showBiForm(); renderBiList(); }
   function startBiAdd(of, added) {
@@ -1975,10 +2082,10 @@
     const b = e.target.closest('button[data-bstep]');
     if (!b) return;
     touch();
-    BI.count = clampB(BI.count + Number(b.dataset.bstep));
-    drawBiCount();
+    biSpot().count = clampB(biSpot().count + Number(b.dataset.bstep));
+    drawBiPlace();
   });
-  const biPad = () => openBarPad(BI.count, biTitle(), (v) => { BI.count = v; drawBiCount(); });
+  const biPad = () => openBarPad(biSpot().count, biTitle() + (BI.places.length > 1 ? ' · ' + (biSpot().room || 'New location') : ''), (v) => { biSpot().count = v; drawBiPlace(); });
   $('biCount').addEventListener('click', biPad);
   $('biCountPad').addEventListener('click', biPad);
   function showBiRemoved() {
@@ -2013,8 +2120,8 @@
     const r = BI.removed;
     if (!r) return;
     if (findBar(r.name, barVer(r))) { $('biRemovedText').textContent = barTitle(r) + ' is on the list again already.'; return; }
-    barApply(Object.assign({ type: 'add', name: r.name, value: r.count, verb: 'Added', change: r.count, after: r.count },
-      barDetails({ ver: r.ver, kind: r.type, room: r.room, country: r.country, price: r.price, note: r.notes })));
+    barApply(Object.assign({ type: 'add', name: r.name, value: r.places[0].count, verb: 'Added', change: r.count, after: r.count }, r.places.length > 1 ? { more: r.places.slice(1) } : {},
+      barDetails({ ver: r.ver, kind: r.type, room: r.room, price: r.price, note: r.notes })));
     BI.removed = null; showBiRemoved();
     BI.mode = 'edit'; BI.sel = r.name; BI.ver = barVer(r); BI.msg = 'Brought back ' + barTitle(r) + '. ' + savedWhere();
     showBiForm(); renderBiList(); render();
@@ -2024,21 +2131,25 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     if (doneAdding(BI, 'bar', 'biAdded')) return;
     const name = oneSpace($('biName').value); const ver = oneSpace($('biVer').value);
-    const room = spelled(oneSpace($('biRoom').value), barUsed('room'));
+    const rooms = barUsed('room');
+    const spots = BI.places.map((p) => Object.assign({}, p, { room: spelled(p.room, p.was ? [p.was, ...rooms] : rooms) })); const room = spots[0].room;
     const price = readPrice($('biPrice').value); const note = cleanNote($('biNote').value);
     if (!name) { setBiMsg(BI.mode === 'add' ? 'Type the item\'s name.' : 'The item needs a name.', true); return; }
     if (price === null) { setBiMsg('Type the price as a number, like 12 or 14.50.', true); return; }
+    const odd = spots.length > 1 ? spots.findIndex((p, i) => !p.room || spots.some((q, k) => k < i && bkey(q.room) === bkey(p.room))) : -1;
+    if (odd >= 0) { BI.at = odd; drawBiPlace(); setBiMsg(spots[odd].room ? spots[odd].room + ' is on this item twice.' : 'Tap or type the location\'s name.', true); return; }
     const view = barView();
     if (BI.mode === 'add') {
       const other = findBar(name, ver, view);
-      if (other) { setBiMsg(barTitle(other) + ' is already on the bar list.' + (ver ? '' : ' Type a year or variety to add another one.'), true); return; }
+      if (other) { setBiMsg(barTitle(other) + ' is already on the bar list.' + (placesBlocked() ? '' : ' Kept in another place too? Open it and tap + Location.') + (ver ? '' : ' Or type a year or variety to add another one.'), true); return; }
       const kin = findBar(name, null, view); // another year or variety takes the item's spelling
       const as = kin ? kin.name : name;
-      barApply(Object.assign({ type: 'add', name: as, value: BI.count, verb: 'Added', change: BI.count, after: BI.count },
-        barDetails({ ver, kind: BI.kind, room, country: BI.country, price, note })));
+      barApply(Object.assign({ type: 'add', name: as, value: spots[0].count, verb: 'Added', change: spotSum(spots), after: spotSum(spots) },
+        spots.length > 1 ? { more: spots.slice(1).map((p) => ({ room: p.room, count: p.count })) } : {},
+        barDetails({ ver, kind: BI.kind, room, price, note })));
       if (!BI.of) { // on to the next item: a blank page, with the one just saved named on top
         render();
-        startBiAdd(null, addedNote(barTitle({ name: as, ver }), bfmt(BI.count)));
+        startBiAdd(null, addedNote(barTitle({ name: as, ver }), bfmt(spotSum(spots))));
         return;
       }
       BI.mode = 'edit'; BI.sel = as; BI.ver = ver; BI.of = null;
@@ -2053,16 +2164,20 @@
     if (!detailsBlocked()) {
       if (ver !== barVer(it)) edit.newVer = ver;
       if (BI.kind !== (it.type || '')) edit.kind = BI.kind;
-      if (room !== (it.room || '')) edit.room = room;
-      if (BI.country !== (it.country || '')) edit.country = BI.country;
+      if (spots.length === 1 && it.places.length === 1 && !BI.drop.length) { if (room !== (it.room || '')) edit.room = room; }
+      else if (BI.drop.length || spots.some((p) => p.was == null || p.room !== p.was)) {
+        edit.places = spots.map((p) => ({ was: p.was, room: p.room, value: p.count }));
+        if (BI.drop.length) edit.drop = BI.drop.map((p) => p.was);
+      }
       if (price !== (Number(it.price) || '')) edit.price = price;
       if (note !== cleanNote(it.notes)) edit.note = note;
     } else if (edit.name) { setBiMsg('The Google script needs its update before names can change here.', true); return; }
     if ((edit.name != null || edit.newVer != null) && view.some((i) => isBarRow(i, name, ver) && !isBarRow(i, it.name, barVer(it)))) {
       setBiMsg(barTitle({ name, ver }) + ' is already on the bar list.', true); return;
     }
-    const countChanged = BI.count !== it.count;
-    if (!Object.keys(edit).length && !countChanged) { setBiMsg('Nothing changed.', false); return; }
+    // Counts of the places the sheet has already. A new place carries its own count.
+    const counts = spots.map((p) => ({ p, now: p.was == null ? null : it.places.find((x) => bkey(x.room) === bkey(p.was)) })).filter((x) => x.now && x.now.count !== x.p.count);
+    if (!Object.keys(edit).length && !counts.length) { setBiMsg('Nothing changed.', false); return; }
     const oldVer = barVer(it);
     if (Object.keys(edit).length) {
       barApply(Object.assign({ type: 'edit', item: it.name, ver: oldVer, verb: 'Changed details', change: 0, after: it.count }, edit));
@@ -2071,20 +2186,20 @@
       if (S.barVer == null ? bkey(S.barSel) === bkey(it.name) && !findBar(it.name) : wasIt(S.barSel, S.barVer)) { S.barSel = name; if (S.barVer != null) S.barVer = ver; }
       if (S.barLast && wasIt(S.barLast.item, S.barLast.ver)) { S.barLast.item = name; S.barLast.ver = ver; }
     }
-    if (countChanged) barApply({ type: 'set', item: name, ver, value: BI.count, verb: 'Count set', change: r1(BI.count - it.count), after: BI.count });
+    for (const { p, now } of counts) barApply(Object.assign({ type: 'set', item: name, ver, value: p.count, verb: 'Count set', change: r1(p.count - now.count), after: p.count }, spots.length > 1 ? { place: p.room } : {}));
     BI.sel = name; BI.ver = ver;
     BI.msg = 'Saved. ' + savedWhere();
-    showBiForm(); renderBiList(); render();
+    showBiForm(BI.at); renderBiList(); render();
   });
 
   /* Inventory management: one screen with a Wine side and a Bar side. Each side keeps its place, and
      anything half typed, until the screen is closed. */
   const SIDES = {
     wine: { overlay: 'invOverlay', form: 'invForm', open: openInventory, notice: invNotice, state: () => [INV.mode, INV.count, INV.pick, INV.section], clean: '' },
-    bar: { overlay: 'barInvOverlay', form: 'biForm', open: openBarInv, notice: biNotice, state: () => [BI.mode, BI.count, BI.kind, BI.country], clean: '' }
+    bar: { overlay: 'barInvOverlay', form: 'biForm', open: openBarInv, notice: biNotice, state: () => [BI.mode, BI.places.map((p) => [p.room, p.count]), BI.kind], clean: '' }
   };
   const visited = new Set(); // the sides opened since the screen was opened
-  const formNow = (side) => JSON.stringify([SIDES[side].state(), [...$(SIDES[side].form).querySelectorAll('input,textarea')].map((x) => x.value)]);
+  const formNow = (side) => JSON.stringify([SIDES[side].state(), [...$(SIDES[side].form).querySelectorAll('input,textarea')].filter((x) => x.id !== 'biRoom').map((x) => x.value)]); // biRoom shows one of the places above
   function markClean(side) { SIDES[side].clean = formNow(side); }
   const unsaved = (side) => visited.has(side) && !$(SIDES[side].form).hidden && formNow(side) !== SIDES[side].clean;
   // Fresh details from the sheet are not something a manager typed.
@@ -2255,7 +2370,7 @@
   function wireOp(o) {
     if (o.list === 'bar') {
       const b = { id: o.id, list: 'bar', type: o.type, verb: o.verb, at: o.at, device: S.settings.device };
-      ['item', 'ver', 'name', 'newVer', 'kind', 'room', 'country', 'price', 'note', 'delta', 'value'].forEach((k) => { if (o[k] != null) b[k] = o[k]; });
+      ['item', 'ver', 'name', 'newVer', 'kind', 'room', 'price', 'note', 'delta', 'value', 'place', 'from', 'places', 'drop', 'more'].forEach((k) => { if (o[k] != null) b[k] = o[k]; });
       return b;
     }
     const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };
