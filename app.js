@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '20 · Dec 26';
+  const APP_VERSION = '21 · Dec 26';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -521,6 +521,28 @@
   // Keep the layout still while the on-screen keyboard is up.
   document.addEventListener('focusin', (e) => { if (e.target.matches('input,select')) frozenScale = true; });
   document.addEventListener('focusout', () => { setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('input,select')) { frozenScale = false; fit(); } }, 300); });
+
+  /* A tap outside the box being typed in puts the on-screen keyboard away. What was typed stays. */
+  const TYPED = 'input:not([type=checkbox]):not([type=radio]),textarea';
+  let typingIn = null; let tapAt = null; // the box being typed in when the finger went down, and where it went down
+  document.addEventListener('pointerdown', (e) => {
+    const a = document.activeElement;
+    typingIn = a && a.matches(TYPED) && !e.target.closest(TYPED) ? a : null;
+    tapAt = [e.clientX, e.clientY];
+  }, true);
+  document.addEventListener('pointerup', (e) => { // a slide is not a tap
+    if (typingIn && Math.hypot(e.clientX - tapAt[0], e.clientY - tapAt[1]) < 12) typingIn.blur();
+  }, true);
+  document.addEventListener('click', (e) => {
+    const from = typingIn; typingIn = null;
+    if (!from || !e.detail) return; // Enter on the keyboard also comes as a click, without a tap
+    from.blur();
+    if (e.target.closest('label')) { e.preventDefault(); return; } // its box would bring the keyboard right back
+    // This tap would also leave the screen or drop what is half typed: it only puts the keyboard away.
+    const side = Object.keys(SIDES).find((s) => $(SIDES[s].form).contains(from));
+    const drops = side && unsaved(side) && !e.target.closest('.inv-tab') && (!$(SIDES[side].form).contains(e.target) || e.target.closest('.inv-more,#invCancel,#biCancel'));
+    if (drops || e.target.matches('.overlay')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 
   /* Find by name */
   $('findBtn').addEventListener('click', () => {
