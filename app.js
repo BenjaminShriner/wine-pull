@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '25 · Dec 27';
+  const APP_VERSION = '26 · Dec 27';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -46,14 +46,14 @@
   // Made-up bar items for the demo, counted in tenths of a bottle.
   // name, count, year or variety, type, location, price, note
   const DEMO_BAR = [
-    ['Demo Aperitivo', 1.5, '', 'Liqueur', 'Back bar', 11], ['Demo Bourbon', 3.2, 'Small Batch', 'Whiskey', 'Back bar', 14],
-    ['Demo Bourbon', 0.7, 'Single Barrel', 'Whiskey', 'Top shelf', 22, 'Ask a manager before opening a new one.'],
-    ['Demo Bourbon', 1, 'Rye Finish', 'Whiskey', 'Back bar', 18], ['Demo Bitter', 0.4, '', 'Liqueur', 'Speed rail', 10],
-    ['Demo Dry Gin', 2, '', 'Gin', 'Speed rail', 12], ['Demo Mezcal', 0, '', 'Tequila & Mezcal', 'Back bar', 16],
-    ['Demo Scotch', 1.6, '12 Year', 'Whiskey', 'Back bar', 18], ['Demo Scotch', 0.3, '18 Year', 'Whiskey', 'Top shelf', 45, 'One pour per guest.'],
-    ['Demo Silver Tequila', 4.6, '', 'Tequila & Mezcal', 'Speed rail', 12], ['Demo Sweet Vermouth', 0.8, '', 'Vermouth', 'Fridge', 9, 'Keep cold once open.'],
-    ['Demo Vintage Port', 1, '2007', 'Port & Sherry', 'Cellar', 28], ['Demo Vintage Port', 2, '2011', 'Port & Sherry', 'Cellar', 24],
-    ['Demo Vodka', 5.7, '', 'Vodka', 'Speed rail', 11]
+    ['Demo Aperitivo', 1.5, '', 'Liqueur', 'Bar', 11], ['Demo Bourbon', 3.2, 'Small Batch', 'Whiskey', 'Bar', 14],
+    ['Demo Bourbon', 0.7, 'Single Barrel', 'Whiskey', 'Bar', 22, 'Ask a manager before opening a new one.'],
+    ['Demo Bourbon', 1, 'Rye Finish', 'Whiskey', 'Bar', 18], ['Demo Bitter', 0.4, '', 'Liqueur', 'Bar', 10],
+    ['Demo Dry Gin', 2, '', 'Gin', 'Bar', 12], ['Demo Mezcal', 0, '', 'Tequila & Mezcal', 'Bar', 16],
+    ['Demo Scotch', 1.6, '12 Year', 'Whiskey', 'Bar', 18], ['Demo Scotch', 0.3, '18 Year', 'Whiskey', 'Bar', 45, 'One pour per guest.'],
+    ['Demo Silver Tequila', 4.6, '', 'Tequila & Mezcal', 'Bar', 12], ['Demo Sweet Vermouth', 0.8, '', 'Vermouth', 'Bar', 9, 'Keep cold once open.'],
+    ['Demo Vintage Port', 1, '2007', 'Port & Sherry', 'Storage', 28], ['Demo Vintage Port', 2, '2011', 'Port & Sherry', 'Storage', 24],
+    ['Demo Vodka', 5.7, '', 'Vodka', 'Bar', 11]
   ];
   const demoBar = () => ({ live: true, demo: true, low: 0.5, items: DEMO_BAR.map(([name, count, ver, type, room, price, notes]) => ({ name, count, ver, type, room, price, notes: notes || '' })), recent: [] });
   // The usual kinds of bar item. Any other can be typed.
@@ -1407,9 +1407,11 @@
   const barTitle = (i) => i.name + (barVer(i) ? ' ' + barVer(i) : '');
   const verLabel = (i) => barVer(i) || 'Regular';
   const isBarRow = (i, name, ver) => bkey(i.name) === bkey(name) && (ver == null || bkey(barVer(i)) === bkey(ver));
-  // A row's places: its Location and Count, then any in "more". Staff take from the first one unless they tap another.
+  // A row's places: its Location and Count, then any in "more".
   const spotsOf = (row) => [row, ...(row.more || [])];
   const spotAt = (row, place) => !(row.more || []).length || place == null ? row : spotsOf(row).find((p) => bkey(p.room) === bkey(place));
+  const BAR_PLACE = 'Bar'; // where bottles are sold: every bottle kept elsewhere gets a button that moves it here
+  const atBar = (p) => bkey(p.room) === bkey(BAR_PLACE);
   const spotSum = (list) => r1(list.reduce((n, p) => n + p.count, 0));
   // The places after a manager's change, worked out the same way the script does.
   function newSpots(row, op) {
@@ -1436,22 +1438,27 @@
       return it;
     }
     if (op.type === 'remove') { list.splice(list.indexOf(it), 1); return it; }
+    if (op.type === 'move') {
+      const named = (place) => spotsOf(it).find((x) => bkey(x.room) === bkey(place));
+      const a = named(op.from); let b = named(op.place);
+      if (!a || a === b || (!b && !op.fresh)) return null;
+      if (!b) { b = { room: op.place, count: 0 }; it.more = [...(it.more || []), b]; }
+      const n = Math.min(clampB(op.value), a.count); a.count = r1(a.count - n); b.count = r1(b.count + n);
+      return it;
+    }
     const p = spotAt(it, op.place);
     if (!p) return null;
-    if (op.type === 'move') {
-      const a = spotAt(it, op.from); if (!a || a === p) return null;
-      const n = Math.min(clampB(op.value), a.count); a.count = r1(a.count - n); p.count = r1(p.count + n);
-    } else if (op.type === 'finish') p.count = finishTo(p.count);
+    if (op.type === 'finish') p.count = finishTo(p.count);
     else if (op.type === 'set') p.count = clampB(op.value);
     else p.count = clampB(p.count + (Number(op.delta) || 0));
     return it;
   }
   // The bar list as this tablet sees it: the sheet's list with this tablet's waiting changes applied.
-  // Here an item's count is its total, and "places" has the count at each location.
+  // Here an item's count is its total, and "places" has the count at each location, the bar first.
   function barView() {
     const list = ((S.bar && S.bar.items) || []).map((i) => Object.assign({}, i, { count: clampB(i.count), more: (i.more || []).map((p) => ({ room: p.room, count: clampB(p.count) })) }));
     if (connected()) for (const op of S.queue) if (op.list === 'bar') { const it = barChange(list, op); if (it) it.pending = true; }
-    for (const i of list) { i.places = spotsOf(i).map((p) => ({ room: p.room || '', count: p.count })); i.count = spotSum(i.places); }
+    for (const i of list) { i.places = spotsOf(i).map((p) => ({ room: p.room || '', count: p.count })); i.places.sort((a, b) => atBar(b) - atBar(a)); i.count = spotSum(i.places); }
     return list;
   }
   const verSort = (a, b) => barVer(a).localeCompare(barVer(b), undefined, { sensitivity: 'base', numeric: true });
@@ -1530,16 +1537,18 @@
     if (S.barSel && !rows.length) { S.barSel = ''; S.barVer = null; }
     $('barEmpty').hidden = !!rows.length;
     $('barFound').hidden = !rows.length;
-    $('barFound').classList.toggle('many', rows.length > 1 || !!it && it.places.length > 1);
     renderVers(rows, it);
     renderPlaces(it);
+    $('barChip').hidden = !$('barPlaces').hidden; // the location buttons say where it is
+    $('barFound').classList.toggle('many', rows.length > 1 || !$('barPlaces').hidden);
+    $('barFound').classList.toggle('full', rows.length > 6 && !$('barPlaces').hidden); // many years and locations: the big buttons keep their size
     const pickFirst = rows.length > 1 && !it;
     ['barPlus', 'barPadBtn'].forEach((id) => { $(id).disabled = pickFirst; });
     $('barAbout').hidden = pickFirst;
     if (rows.length) {
       const chip = (id, f) => { const v = it ? it[f] : rows.every((r) => r[f] === rows[0][f]) ? rows[0][f] : ''; $(id).textContent = v || ''; $(id).hidden = !v; };
       chip('barTypeChip', 'type'); chip('barRoomChip', 'room');
-      if (it && it.places.length > 1) $('barRoomChip').hidden = true; // its places have buttons
+      if (!$('barPlaces').hidden) $('barRoomChip').hidden = true; // its places have buttons
     }
     if (pickFirst) {
       $('barWait').hidden = true;
@@ -1556,13 +1565,14 @@
       $('barWait').hidden = !it.pending;
       $('barName').textContent = barTitle(it);
       $('barPrice').textContent = priceText(it); $('barPrice').hidden = !priceText(it);
-      $('barMeta').textContent = many ? 'Taking from ' + spotName(p) : rows.length > 1 ? '' : 'Counted in tenths of a bottle';
+      $('barMeta').textContent = !$('barPlaces').hidden ? 'Taking from ' + spotName(p) : rows.length > 1 ? '' : 'Counted in tenths of a bottle';
       $('barCount').textContent = bfmt(c);
       $('barCount').className = 'count tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
       $('barUnit').textContent = (c === 1 ? 'bottle' : 'bottles') + (many ? ' in all' : '');
       $('barStrip').className = 'strip tone-' + (k === 'out' ? 'last' : k === 'low' ? 'low' : 'ok');
       $('barStripText').textContent = k === 'out' ? 'Out. If there is still a bottle, tap Type a count and tell a manager.'
-        : k === 'low' ? 'Under half a bottle left. Flag it for reorder.' : many && p.count <= 0 ? spotName(p) + ' is out. There is more in ' + it.places.filter((x) => x.count > 0).map(spotName).join(' and ') + '.' : 'In stock';
+        : k === 'low' ? 'Under half a bottle left. Flag it for reorder.' : many && p.count <= 0 ? spotName(p) + ' is out. There is more in ' + it.places.filter((x) => x.count > 0).map(spotName).join(' and ') + '.'
+          : it.places.some((x) => atBar(x) || !x.room) ? 'In stock' : 'None at the bar yet. It is in ' + it.places.filter((x) => x.count > 0).map(spotName).join(' and ') + '.';
       const h = p.count; const to = (n) => bfmt(h) + ' → ' + bfmt(n); // the big buttons take from the place that is picked
       $('barFinish').disabled = h <= 0; $('barFinishTo').textContent = h > 0 ? to(finishTo(h)) : 'Nothing to finish';
       $('barTenth').disabled = h <= 0; $('barTenthTo').textContent = h > 0 ? to(clampB(h - 0.1)) : '';
@@ -1573,21 +1583,25 @@
     if (l) $('barLastText').textContent = l.verb + ' · ' + (l.move ? '' : (l.place || l.ver || l.item) + ' · ' + bfmt(l.from) + ' → ' + bfmt(l.to) + ' · ') + l.time;
   }
 
-  // The place staff are taking from: the first one, unless they tapped another for this item.
+  // The place staff are taking from: the bar, or the first one when none is there, unless they tapped another for this item.
   const spotKey = (it) => bkey(it.name) + '|' + bkey(barVer(it));
   const barSpot = (it) => (S.barPlace && S.barPlace.of === spotKey(it) && it.places.find((p) => bkey(p.room) === bkey(S.barPlace.room))) || it.places[0];
   // What a change needs to say which place it is for. An item in one place needs nothing.
   const atPlace = (it, p) => it.places.length > 1 ? { place: p.room } : {};
-  // A bottle carried over: from the place with the most to the first one, or from the tapped place to the first one.
+  // The next bottle to carry to the bar: from the tapped place, or else from the one with the most.
+  // "fresh" when this item has no place at the bar yet. With no location at all, the bar becomes its location.
   function barCarry(it) {
-    const [first, ...rest] = it.places; const p = barSpot(it);
-    const from = p !== first ? p : rest.slice().sort((a, b) => b.count - a.count)[0];
-    return from && from.count > 0 ? { from, to: first, n: Math.min(1, from.count) } : null;
+    const p = barSpot(it); const bar = it.places.find(atBar);
+    const from = !atBar(p) && p.count > 0 ? p : it.places.filter((x) => !atBar(x)).sort((a, b) => b.count - a.count)[0];
+    if (!from || from.count <= 0) return null;
+    if (!bar && (from.room ? !(S.bar.fresh || !connected()) || it.places.length >= 6 : detailsBlocked())) return null;
+    return { from, to: bar || { room: BAR_PLACE, count: 0 }, n: Math.min(1, from.count), fresh: !bar, name: !bar && !from.room };
   }
-  // Location buttons, when a bottle is kept in more than one place.
+  // Location buttons, for a bottle kept in more than one place or somewhere other than the bar.
   function renderPlaces(it) {
     const box = $('barPlaces'); box.textContent = '';
-    box.hidden = !it || it.places.length < 2;
+    const c = it && barCarry(it);
+    box.hidden = !it || (it.places.length < 2 && !c);
     if (box.hidden) return;
     box.classList.toggle('dense', it.places.length > 4); // small buttons, so all of them show
     const now = barSpot(it);
@@ -1597,20 +1611,29 @@
       b.addEventListener('click', () => { touch(); S.barPlace = { of: spotKey(it), room: p.room }; renderBar(); });
       box.append(b);
     }
-    const c = barCarry(it);
     if (!c) return;
-    const m = el('button', (c.to.count <= 0 ? 'solid' : 'ghost') + ' bar-move', 'Move ' + (c.n === 1 ? '1' : bfmt(c.n)) + ' to ' + spotName(c.to)); m.type = 'button'; m.id = 'barMove';
-    if (it.places.length > 2) m.textContent += ' from ' + spotName(c.from);
-    m.addEventListener('click', () => barMove(it, c.from.room, c.to.room, c.n));
+    const m = el('button', (c.to.count <= 0 ? 'solid' : 'ghost') + ' bar-move', 'Move ' + (c.name ? '' : (c.n === 1 ? '1' : bfmt(c.n)) + ' ') + 'to ' + spotName(c.to)); m.type = 'button'; m.id = 'barMove';
+    if (it.places.filter((p) => !atBar(p)).length > 1) m.textContent += ' from ' + spotName(c.from);
+    m.addEventListener('click', () => c.name ? barName(it, c.to.room) : barMove(it, c.from.room, c.to.room, c.n, c.fresh));
     box.append(m);
   }
-  function barMove(it, from, to, n, undo) {
+  // A bottle with no location: the bar becomes its location, with the whole count.
+  function barName(it, room, undo) {
+    touch();
+    if (!undo) { if (Date.now() < S.barLock) return; S.barLock = Date.now() + 700; }
+    const verb = undo ? 'Location cleared' : 'Moved to ' + room;
+    barApply({ type: 'edit', item: it.name, ver: barVer(it), room, verb, change: 0, after: it.count });
+    S.barVer = barVer(it); S.barPlace = null;
+    S.barLast = undo ? null : { item: it.name, ver: barVer(it), verb, move: { name: true }, time: timeNow() };
+    render();
+  }
+  function barMove(it, from, to, n, fresh, undo) {
     touch();
     if (!undo) { if (Date.now() < S.barLock) return; S.barLock = Date.now() + 700; } // stops an accidental double tap
     const verb = 'Moved ' + r1(n) + ' from ' + (from || 'no location') + ' to ' + (to || 'no location');
-    barApply({ type: 'move', item: it.name, ver: barVer(it), from, place: to, value: n, verb, change: 0, after: it.count });
-    S.barVer = barVer(it);
-    S.barLast = undo ? null : { item: it.name, ver: barVer(it), verb, move: { from, to, n }, time: timeNow() };
+    barApply(Object.assign({ type: 'move', item: it.name, ver: barVer(it), from, place: to, value: n, verb, change: 0, after: it.count }, fresh ? { fresh: true } : {}));
+    S.barVer = barVer(it); S.barPlace = null; // the next one is taken from the bar
+    S.barLast = undo ? null : { item: it.name, ver: barVer(it), verb: 'Moved ' + r1(n) + ' to ' + (to || 'no location'), move: { from, to, n }, time: timeNow() };
     render();
   }
 
@@ -1740,7 +1763,7 @@
     const l = S.barLast;
     if (!l) return;
     const it = findBar(l.item, l.ver);
-    if (it && l.move) { barMove(it, l.move.to, l.move.from, l.move.n, true); return; }
+    if (it && l.move) { if (l.move.name) barName(it, '', true); else barMove(it, l.move.to, l.move.from, l.move.n, false, true); return; }
     const p = it && (l.place == null ? it.places[0] : it.places.find((x) => bkey(x.room) === bkey(l.place)));
     if (p) {
       const at = l.place == null ? {} : { place: p.room };
@@ -2395,7 +2418,7 @@
   function wireOp(o) {
     if (o.list === 'bar') {
       const b = { id: o.id, list: 'bar', type: o.type, verb: o.verb, at: o.at, device: S.settings.device };
-      ['item', 'ver', 'name', 'newVer', 'kind', 'room', 'price', 'note', 'delta', 'value', 'place', 'from', 'places', 'drop', 'more'].forEach((k) => { if (o[k] != null) b[k] = o[k]; });
+      ['item', 'ver', 'name', 'newVer', 'kind', 'room', 'price', 'note', 'delta', 'value', 'place', 'from', 'fresh', 'places', 'drop', 'more'].forEach((k) => { if (o[k] != null) b[k] = o[k]; });
       return b;
     }
     const out = { id: o.id, bin: o.bin, verb: o.verb, at: o.at, device: S.settings.device };

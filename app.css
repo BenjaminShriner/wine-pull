@@ -492,3 +492,9 @@ textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #barFound .places{align-items:center}
 #barFound .places .vin b{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar-move{margin-left:auto;height:54px;padding:0 18px;font-size:18px;white-space:nowrap}
+#barFound.full .vins.dense{max-height:92px}
+#barFound.full .places .vin{flex-direction:row;align-items:baseline;gap:8px;min-height:42px;padding:6px 12px}
+#barFound.full .places .vin b{font-size:17px}
+#barFound.full .bar-move{height:42px;font-size:17px}
+#barFound.full .strip{height:40px}
+#barFound.full .strip.tone-ok{display:none}
