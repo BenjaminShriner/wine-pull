@@ -2344,20 +2344,45 @@
   /* ---------- Google Sheet connection ---------- */
   // Inside the Google Sheet's own web app the tablet calls the script directly (google.script.run).
   // Hosted anywhere else it posts to the script's web app address instead.
+  // A sync that gets no answer is given up after this long, so a stuck connection can't block every later sync.
+  // It is well above the 20 seconds the script may wait for its lock.
+  const SYNC_TIMEOUT_MS = 45000;
+  function timedOutError() { const e = new Error('The sheet did not answer in time'); e.transport = true; return e; }
   function server(fn, extra) {
     const body = Object.assign({ fn, key: S.settings.key }, extra || {});
     if (window.__FAKE_SERVER__) return window.__FAKE_SERVER__(body).then(checkRes);
     if (IN_SHEETS) {
+      // google.script.run can't be stopped, so a timer gives up instead, and an answer that comes after it is ignored.
       return new Promise((resolve, reject) => {
-        window.google.script.run
-          .withSuccessHandler(resolve)
-          .withFailureHandler((err) => { const e = new Error((err && err.message) || String(err)); e.transport = true; reject(e); })[fn === 'apply' ? 'apiApply' : 'apiList'](body);
+        let settled = false;
+        const timer = setTimeout(() => { settled = true; reject(timedOutError()); }, SYNC_TIMEOUT_MS);
+        const late = () => { if (settled) return true; settled = true; clearTimeout(timer); return false; };
+        try {
+          window.google.script.run
+            .withSuccessHandler((res) => { if (!late()) resolve(res); })
+            .withFailureHandler((err) => { if (late()) return; const e = new Error((err && err.message) || String(err)); e.transport = true; reject(e); })[fn === 'apply' ? 'apiApply' : 'apiList'](body);
+        } catch (err) { if (!late()) reject(err); }
       }).then(checkRes);
     }
-    return fetch(S.settings.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .catch(() => { const e = new Error('No connection'); e.transport = true; throw e; })
-      .then((r) => { if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); })
-      .then(checkRes);
+    // The time limit covers both the request and reading the reply's body.
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timedOut = false; let timer = null;
+    const giveUp = new Promise((_, reject) => {
+      timer = setTimeout(() => { timedOut = true; if (ctl) ctl.abort(); reject(timedOutError()); }, SYNC_TIMEOUT_MS);
+    });
+    const opts = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) };
+    if (ctl) opts.signal = ctl.signal;
+    const call = fetch(S.settings.scriptUrl, opts)
+      .catch(() => { const e = new Error(timedOut ? 'The sheet did not answer in time' : 'No connection'); e.transport = true; throw e; })
+      .then((r) => {
+        if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+        return r.json().catch((err) => {
+          if (!timedOut && !(err && err.name === 'AbortError')) throw err;
+          const e = new Error('The sheet did not answer in time'); e.transport = true; throw e;
+        });
+      });
+    call.catch(() => {}); // a reply that fails after the time limit is already given up on
+    return Promise.race([call, giveUp]).then(checkRes).finally(() => { clearTimeout(timer); });
   }
   function checkRes(res) {
     if (res && res.ok) return res;
