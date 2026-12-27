@@ -14,7 +14,7 @@
   const IN_SHEETS = !!(window.google && window.google.script && window.google.script.run);
   const IDLE_CLEAR_MS = 45000;
   const UPDATE_CHECK_MS = 30 * 60 * 1000;
-  const APP_VERSION = '26 · Dec 27';
+  const APP_VERSION = '27 · Dec 27';
   const REFRESH_MS = 60000;
 
   // The countries offered in Inventory management. A country typed in the sheet joins the list by itself.
@@ -1612,10 +1612,16 @@
       box.append(b);
     }
     if (!c) return;
-    const m = el('button', (c.to.count <= 0 ? 'solid' : 'ghost') + ' bar-move', 'Move ' + (c.name ? '' : (c.n === 1 ? '1' : bfmt(c.n)) + ' ') + 'to ' + spotName(c.to)); m.type = 'button'; m.id = 'barMove';
-    if (it.places.filter((p) => !atBar(p)).length > 1) m.textContent += ' from ' + spotName(c.from);
-    m.addEventListener('click', () => c.name ? barName(it, c.to.room) : barMove(it, c.from.room, c.to.room, c.n, c.fresh));
-    box.append(m);
+    const look = (c.to.count <= 0 ? 'solid' : 'ghost') + ' bar-move'; const to = spotName(c.to);
+    const from = it.places.filter((p) => !atBar(p)).length > 1 ? ' from ' + spotName(c.from) : '';
+    const open = c.name || c.from.count < 1 ? 0 : r1(c.from.count % 1); // full bottles and an opened one: staff pick which to carry
+    const wrap = el('span', 'bar-moves');
+    const add = (id, n) => { const b = el('button', look); b.type = 'button'; b.id = id; b.addEventListener('click', () => c.name ? barName(it, c.to.room) : barMove(it, c.from.room, c.to.room, n, c.fresh)); wrap.append(b); return b; };
+    if (open) {
+      add('barMove', 1).append(el('b', '', 'Move full to ' + to), el('small', '', '1.0 from ' + spotName(c.from)));
+      add('barMoveOpen', open).append(el('b', '', 'Move opened to ' + to), el('small', '', bfmt(open) + ' from ' + spotName(c.from)));
+    } else add('barMove', c.n).textContent = 'Move ' + (c.name ? '' : (c.n === 1 ? '1' : bfmt(c.n)) + ' ') + 'to ' + to + from;
+    box.append(wrap);
   }
   // A bottle with no location: the bar becomes its location, with the whole count.
   function barName(it, room, undo) {
